@@ -9,8 +9,9 @@ Obecna wersja zapisuje tankowania lokalnie w SQLite i odczytuje je w historii,
 szczegółach oraz karcie ostatniego tankowania. Etap 3A zapisano w commicie `6fe1912`,
 a etap 3B w `2c44531` (69 testów przed commitem). Etap 3C dodaje edycję, usuwanie
 i walidację chronologii; zamknięto go commitem `1f04d5e` po przejściu 89 testów.
-Etap 4A zawiera samą logikę kosztów i statystyk. Wyniki nie są jeszcze podłączone
-do ekranów — etap 4B czeka na osobną zgodę. Obecny wygląd aplikacji jest zachowany.
+Etap 4A zawiera logikę kosztów i statystyk i jest zapisany w commicie `83f3e09`.
+Etap 4B podłącza rzeczywiste wyniki do formularza, pulpitu, historii, szczegółów
+i statystyk. Obecny układ oraz turkusowy motyw aplikacji są zachowane.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
 ## Etap 1 — konfiguracja
@@ -399,7 +400,93 @@ flutter test test/logic/fuel_statistics_test.dart
 ```
 
 Nie zmieniono schematu SQLite, bibliotek, formularza, pulpitu, historii ani statystyk UI.
-**Etap 4B nie został rozpoczęty i wymaga osobnego potwierdzenia.**
+## Etap 4B — wyniki w interfejsie
+
+- Pulpit pokazuje wydatki bieżącego miesiąca i koszt ostatniego tankowania.
+  Spalanie zawiera nazwę paliwa, jeżeli poprawne odcinki dotyczą jednego rodzaju.
+  Przy kilku rodzajach zamiast wspólnego spalania jest `—` i wskazanie wyboru
+  paliwa w Statystykach. Koszt 100 km ma symbol `≈` i wyjaśnienie szacunku.
+- Formularz przelicza koszt podczas wpisywania litrów i ceny, również w edycji.
+  Przecinek i kropka działają. Puste, niepełne, zerowe lub niepoprawne wartości
+  dają `— zł`; poprawna kwota zaokrąglona do zera daje `0,00 zł`.
+  `costGroszForUnits` jest wspólną implementacją kosztu dla podglądu i rekordów.
+  Nie tworzymy zastępczego modelu ani nie zapisujemy kosztu do bazy.
+- Mapper wpisu wyświetla ten sam koszt w historii, ostatnim tankowaniu i szczegółach.
+  Zmiana ilości lub ceny po edycji odświeża wszystkie te widoki.
+- Statystyki ogólne pokazują wydatki, ilość z dokładnością do 0,001 l, liczbę
+  tankowań oraz średnią cenę ważoną ilością. Średnia cena jest zaokrąglana do groszy/l.
+- Wybór miesiąca i roku od razu zmienia wydatki, liczbę tankowań i ilość paliwa.
+  Miesiąc bez wpisów daje rzeczywiste zerowe sumy oraz komunikat o braku tankowań.
+- W sekcji „Spalanie i koszty” jest wybór Benzyna / Diesel / LPG. Dotyczy tylko
+  pomiaru spalania i kosztu 100 km; ogólne i miesięczne zakupy obejmują wszystkie paliwa.
+  Domyślne paliwo pochodzi z jedynego poprawnego pomiaru lub najnowszego wpisu.
+  Ręczny wybór pozostaje zachowany podczas przełączania zakładek i operacji CRUD.
+- `measurementForFuel` filtruje **poprawne odcinki z całej historii**, a nie same
+  rekordy wybranego paliwa. Dzięki temu inne tankowania nadal wykluczają odcinki
+  mieszane. Wspólna agregacja zachowuje dokładnie wzory etapu 4A: sumy litrów,
+  kosztów i dystansów. Brak poprawnych odcinków wybranego paliwa daje `—` i opis.
+- `RefuelingController` tworzy `FuelStatistics` raz po odczycie albo udanej zmianie
+  listy. Miesiące i podsumowania paliw są buforowane w obrębie tej migawki.
+  Zmiana miesiąca, paliwa, zakładki i otwieranie szczegółów nie odczytują ponownie bazy.
+- `PolishNumbers` formatuje wartości z `BigInt` i `ExactRatio`, bez konwersji do
+  `double`: przecinek dziesiętny, spacje tysięcy i zawsze dwie cyfry kwot PLN.
+- Błąd odczytu SQLite nadal pokazuje ekran ponowienia odczytu, a nie fałszywy
+  pusty dziennik lub zerowe statystyki. Nie zmieniono schematu, walidacji ani zależności.
+
+### Testowanie etapu 4B
+
+`test/statistics_integration_test.dart` obejmuje formatowanie, koszt formularza,
+rzeczywiste rekordy na pulpicie i w szczegółach, ogólne i miesięczne statystyki,
+pełne/częściowe tankowania, wybór paliwa, brak danych, CRUD, trwałość bazy plikowej
+oraz duży tekst przy rozmiarach 320×480, 640×320 i 1024×800.
+Bazy działają w pamięci lub w osobnych katalogach tymczasowych.
+
+Test Androida `integration_test/statistics_flow_test.dart` korzysta z osobnego
+pakietu `.integration` i pliku `fueltrack_test_4b_<RUN>.db`. Przed otwarciem pliku
+sprawdza wariant i identyfikator przebiegu. Parametr `--no-uninstall` zachowuje
+dane aplikacji testowej pomiędzy procesami; zwykła aplikacja jest oddzielna.
+
+```powershell
+$testRun = Get-Date -Format yyyyMMddHHmmss
+flutter test integration_test/statistics_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/statistics_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=verify --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/statistics_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=deleted --dart-define=FUELTRACK_TEST_RUN=$testRun
+```
+
+`create`: kontrolowane wpisy LPG i benzyny wyłącznie w bazie testowej, następnie
+formularz → zapis → pulpit → historia → szczegóły → edycja → statystyki,
+wybór paliwa i miesiąca. `verify`: nowy proces potwierdza zapisaną edycję i wyniki,
+usuwa wpis zamykający pomiar benzyny i sprawdza aktualizację. `deleted`: kolejny
+proces potwierdza trwałość usunięcia i wyników, po czym usuwa tylko własny plik testowy.
+Automatyczne wpisywanie używa kontrolowanego kanału tekstowego Fluttera; SQLite jest natywne.
+
+Wszystkie trzy fazy 4B przeszły na Androidzie 17. Zweryfikowano m.in. podgląd
+175,00 zł → 245,00 zł po edycji, ogólne wydatki 785,00 zł, średnią cenę 5,06 zł/l,
+osobne spalanie benzyny 10,00 i LPG 6,00 l/100 km oraz zmianę wyników po usunięciu
+pełnego tankowania. Kontrolne SHA-256 bazy zwykłej aplikacji jest identyczne jak przed testami.
+Ponownie przeszło także pięć faz wcześniejszych scenariuszy Androida:
+3B `create/verify` oraz 3C `create/verify/empty`. Łącznie uruchomiono osiem faz
+integracyjnych, wyłącznie w osobnym pakiecie `.integration`; własne pliki baz
+są usuwane po końcowej fazie odpowiedniego scenariusza.
+
+### Samodzielne sprawdzenie
+
+1. Uruchom zwykłe **FuelTrack**: `flutter run -d emulator-5554`.
+2. Wpisz do formularza `42,501` l i `6,49` zł/l. Podgląd kosztu powinien wynieść
+   **275,83 zł**. Sprawdź zmianę kwoty po zmianie pól i `— zł` po usunięciu ceny.
+3. Zapisz własne tankowanie. Porównaj kwotę w ostatnim tankowaniu, historii i szczegółach.
+4. W Statystykach sprawdź sumy, cenę ważoną i inny miesiąc, także bez wpisów.
+5. Do testu spalania potrzebne są pełne tankowania tego samego paliwa z dodatnim
+   dystansem i komplet wpisów pomiędzy nimi. Dla 40 l na 500 km oczekuj **8,00 l/100 km**;
+   przy cenie tego uzupełnienia 6,00 zł/l koszt wyniesie szacunkowo **48,00 zł/100 km**.
+   Paliwo z pierwszego pełnego tankowania jest wyłączone z pomiaru.
+6. Edytuj litry lub cenę, potem usuń wybrany wpis po potwierdzeniu. Wszystkie ekrany
+   powinny od razu pokazywać nowe wyniki. Sprawdź je również po zamknięciu i uruchomieniu aplikacji.
+7. Przy różnych paliwach wybierz paliwo w Statystykach. Odcinki mieszane są pomijane;
+   pulpit nie pokazuje wspólnego spalania dla nieporównywalnych rodzajów paliwa.
+
+Nie odinstalowuj aplikacji ani nie czyść jej danych podczas sprawdzania trwałości.
+Etap 5 (GPS i API) nie został rozpoczęty i wymaga osobnego potwierdzenia.
 
 ## Środowisko
 
@@ -453,6 +540,7 @@ lib/
     screens/statistics_screen.dart # statystyki bez danych i wybór miesiąca
     view_data/refueling_view_data.dart # dane prezentacyjne wpisu
     view_data/refueling_view_mapper.dart # model → teksty wyświetlane w ekranach
+    view_data/statistics_presentation.dart # polskie kwoty i opisy dostępności pomiaru
     forms/refueling_form_values.dart # początkowe wartości interfejsu
     forms/decimal_input_formatter.dart # polski separator dziesiętny
     widgets/page_heading.dart # wspólny nagłówek ekranów
@@ -479,10 +567,12 @@ test/
   logic/fuel_statistics_test.dart # czysta logika kosztów i pomiaru spalania
   refueling_flow_test.dart     # pełny przepływ i błędy SQLite w interfejsie
   refueling_crud_flow_test.dart # edycja, usuwanie, potwierdzenia i błędy
+  statistics_integration_test.dart # wyniki, formularz, miesiące/paliwa i CRUD na testowym SQLite
   support/app_test_harness.dart # izolowana baza dla testów ekranów
 integration_test/
   refueling_flow_test.dart     # zapis i zimny restart na Androidzie
   refueling_crud_test.dart     # pełny CRUD i dwa zimne restarty w osobnym pakiecie
+  statistics_flow_test.dart    # statystyki i pełny przepływ w osobnym pakiecie
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -514,15 +604,16 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 47 plików, poprawne |
+| Formatowanie | 50 plików, poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 128 testów przeszło, w tym 39 nowych testów logiki 4A |
-| Test CRUD Android 17: create / verify / empty | Etap 3C: wszystkie trzy fazy przeszły; edycja i usunięcie przetrwały nowe procesy |
-| `flutter build apk --debug --no-pub` | Etap 4A: zwykłe APK `production` zbudowane poprawnie |
+| `flutter test --no-pub` | 144 testy przeszły, w tym 39 testów logiki 4A i 16 nowych testów integracji 4B |
+| Test statystyk Android 17: create / verify / deleted | Wszystkie trzy fazy 4B przeszły w osobnym pakiecie i bazie |
+| Regresja Android 17: etapy 3B i 3C | Ponownie przeszły wszystkie pięć faz zapisu, CRUD i zimnych restartów |
+| `flutter build apk --debug --no-pub` | Etap 4B: zwykłe APK `production` zbudowane poprawnie |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
 | Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
-| Uruchomienie etapu 3C | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
+| Uruchomienie etapu 4B | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
 
 Testy widgetów działają na komputerze; dodatkowo wykonano powyższą próbę na Androidzie.
 Testy etapu 2A obejmują pusty pulpit, polską lokalizację, przełączanie zakładek,

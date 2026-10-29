@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/app_database.dart';
 import '../../data/refueling_repository.dart';
+import '../../models/fuel_type.dart';
 import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_mapper.dart';
 import '../view_data/refueling_view_data.dart';
@@ -147,13 +148,23 @@ class _HomeShellState extends State<HomeShell> {
                               setState(() => _selectedIndex = 1),
                           latestEntry: entries.isEmpty ? null : entries.first,
                           onOpenEntry: _openEntry,
+                          statistics: _controller.statistics,
                         ),
                         HistoryScreen(
                           onAddRefueling: _openRefueling,
                           entries: entries,
                           onOpenEntry: _openEntry,
                         ),
-                        StatisticsScreen(hasEntries: entries.isNotEmpty),
+                        StatisticsScreen(
+                          statistics: _controller.statistics,
+                          defaultFuel:
+                              _controller.statistics.measuredFuelTypes.length ==
+                                  1
+                              ? _controller.statistics.measuredFuelTypes.single
+                              : _controller.entries.isEmpty
+                              ? FuelType.petrol
+                              : _controller.entries.first.fuelType,
+                        ),
                       ],
                     ),
             ),

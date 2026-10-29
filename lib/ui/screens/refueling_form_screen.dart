@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../logic/refueling_input.dart';
+import '../../logic/fuel_statistics.dart';
 import '../../logic/refueling_validation.dart';
 import '../../models/fuel_type.dart';
 import '../../models/refueling.dart';
@@ -59,6 +60,17 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     _note.text,
   ];
   bool get _dirty => !listEquals(_baseline, _snapshot);
+
+  BigInt? get _previewCost {
+    try {
+      return FuelStatistics.costGroszForUnits(
+        volumeMl: RefuelingInput.parseLiters(_liters.text),
+        pricePerLiterGrosz: RefuelingInput.parsePrice(_price.text),
+      );
+    } on FormatException {
+      return null;
+    }
+  }
 
   @override
   void initState() {
@@ -435,7 +447,10 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const RefuelingCostPreview(),
+                        RefuelingCostPreview(
+                          key: const ValueKey('form-total-cost'),
+                          costGrosz: _previewCost,
+                        ),
                         const SizedBox(height: 16),
                         RefuelingFormSection(
                           title: 'Informacje dodatkowe',

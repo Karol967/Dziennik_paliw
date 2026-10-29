@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'refueling_form_section.dart';
+import '../view_data/statistics_presentation.dart';
 
 class RefuelingCostPreview extends StatelessWidget {
-  const RefuelingCostPreview({super.key});
+  const RefuelingCostPreview({this.costGrosz, super.key});
+  final BigInt? costGrosz;
 
   @override
   Widget build(BuildContext context) {
@@ -25,10 +27,14 @@ class RefuelingCostPreview extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Semantics(
-              label: 'Całkowity koszt: jeszcze niedostępny',
+              label: costGrosz == null
+                  ? 'Całkowity koszt: brak danych'
+                  : 'Całkowity koszt: ${PolishNumbers.money(costGrosz!)} zł',
               excludeSemantics: true,
               child: Text(
-                '— zł',
+                costGrosz == null
+                    ? '— zł'
+                    : '${PolishNumbers.money(costGrosz!)} zł',
                 style: theme.textTheme.headlineLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: colors.onPrimaryContainer,
@@ -37,7 +43,9 @@ class RefuelingCostPreview extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Podsumowanie kosztu będzie dostępne wkrótce.',
+              costGrosz == null
+                  ? 'Podaj poprawną ilość paliwa i cenę za litr.'
+                  : 'Koszt obliczony na podstawie ilości i ceny paliwa.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onPrimaryContainer,
               ),

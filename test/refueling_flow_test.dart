@@ -178,7 +178,7 @@ void main() {
     expect(find.text('Szczegóły tankowania'), findsOneWidget);
     expect(find.text('42,501 l'), findsOneWidget);
     expect(find.text('6,49 zł/l'), findsOneWidget);
-    expect(find.text('— zł'), findsOneWidget);
+    expect(find.text('275,83 zł'), findsOneWidget);
     for (final action in ['Edytuj', 'Usuń']) {
       expect(
         tester
@@ -193,7 +193,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Twój dziennik jest jeszcze pusty.'), findsNothing);
     expect(find.text('0,00 zł'), findsNothing);
-    expect(find.text('— zł'), findsOneWidget);
+    expect(find.text('275,83 zł'), findsOneWidget);
   });
 
   testWidgets('Błędy wymaganych pól i precyzji są pod polami, bez zapisu', (
@@ -344,7 +344,7 @@ void main() {
   );
 
   test(
-    'Mapper zachowuje strefę wpisu i tylko formatuje zapisane jednostki',
+    'Mapper zachowuje strefę wpisu i formatuje dane oraz obliczony koszt',
     () {
       final model = refuelingRecord(
         id: 7,
@@ -353,7 +353,7 @@ void main() {
       final view = RefuelingViewMapper.fromModel(model);
       expect(view.dateTime, DateTime.utc(2025, 2, 1, 1, 30));
       expect(view.sortTime, DateTime.utc(2025, 1, 31, 23, 30));
-      expect(view.cost, '—');
+      expect(view.cost, '275,83');
       expect(view.liters, '42,500');
       expect(view.pricePerLiter, '6,49');
       expect(view.odometer, '125 000');

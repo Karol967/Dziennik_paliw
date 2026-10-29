@@ -1,13 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../../logic/fuel_statistics.dart';
+import '../../models/fuel_type.dart';
+import '../view_data/statistics_presentation.dart';
+
 import '../widgets/month_picker_dialog.dart';
 import '../widgets/page_heading.dart';
 import '../widgets/summary_metric_card.dart';
 
 class StatisticsScreen extends StatefulWidget {
-  const StatisticsScreen({this.hasEntries = false, super.key});
+  const StatisticsScreen({
+    this.statistics,
+    this.defaultFuel = FuelType.petrol,
+    super.key,
+  });
 
-  final bool hasEntries;
+  final FuelStatistics? statistics;
+  final FuelType defaultFuel;
 
   @override
   State<StatisticsScreen> createState() => _StatisticsScreenState();
@@ -15,6 +24,8 @@ class StatisticsScreen extends StatefulWidget {
 
 class _StatisticsScreenState extends State<StatisticsScreen> {
   late DateTime _selectedMonth;
+  FuelType? _selectedFuel;
+  late final _emptyStatistics = FuelStatistics([]);
 
   @override
   void initState() {
@@ -47,6 +58,14 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     final colors = theme.colorScheme;
     final month = MaterialLocalizations.of(context)
         .formatMonthYear(_selectedMonth);
+    final statistics = widget.statistics ?? _emptyStatistics;
+    final totals = statistics.totals;
+    final monthly = statistics.monthlyTotals(
+      year: _selectedMonth.year,
+      month: _selectedMonth.month,
+    );
+    final fuel = _selectedFuel ?? widget.defaultFuel;
+    final measurement = statistics.measurementForFuel(fuel);
 
     return SingleChildScrollView(
       key: const PageStorageKey('statistics'),
@@ -63,6 +82,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
               ),
               _heading('Statystyki ogólne'),
               Card(
+                key: const ValueKey('statistics-total-spending'),
                 color: colors.primaryContainer,
                 child: Padding(
                   padding: const EdgeInsets.all(24),
@@ -82,7 +102,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        widget.hasEntries ? '— zł' : '0,00 zł',
+                        '${PolishNumbers.money(totals.spentGrosz)} zł',
                         style: theme.textTheme.headlineLarge?.copyWith(
                           color: colors.onPrimaryContainer,
                           fontWeight: FontWeight.w700,
@@ -90,8 +110,8 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        widget.hasEntries
-                            ? 'Podsumowania będą dostępne wkrótce.'
+                        totals.count > 0
+                            ? 'Wszystkie zapisane tankowania.'
                             : 'Twój dziennik jest jeszcze pusty.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onPrimaryContainer,
@@ -104,17 +124,31 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
               const SizedBox(height: 12),
               _MetricPair(
                 first: SummaryMetricCard(
+                  key: const ValueKey('statistics-total-volume'),
                   icon: Icons.water_drop_outlined,
                   title: 'Zatankowane paliwo',
-                  value: widget.hasEntries ? null : '0,00',
+                  value: PolishNumbers.decimal(totals.volumeMl, 3),
                   unit: 'litrów łącznie',
                 ),
                 second: SummaryMetricCard(
+                  key: const ValueKey('statistics-total-count'),
                   icon: Icons.receipt_long_outlined,
                   title: 'Liczba tankowań',
-                  value: widget.hasEntries ? null : '0',
+                  value: PolishNumbers.integer(BigInt.from(totals.count)),
                   unit: 'wpisów łącznie',
                 ),
+              ),
+              const SizedBox(height: 12),
+              SummaryMetricCard(
+                key: const ValueKey('statistics-weighted-price'),
+                icon: Icons.price_change_outlined,
+                title: 'Średnia cena za litr',
+                value: totals.weightedPricePerLiterGrosz == null
+                    ? null
+                    : PolishNumbers.money(
+                        totals.weightedPricePerLiterGrosz!.roundHalfUp(),
+                      ),
+                unit: 'zł/l · średnia ważona ilością',
               ),
               _heading('Statystyki miesięczne'),
               OutlinedButton(
@@ -139,38 +173,74 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
               const SizedBox(height: 12),
               _MetricPair(
                 first: SummaryMetricCard(
+                  key: const ValueKey('statistics-month-spending'),
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Wydatki w miesiącu',
-                  value: widget.hasEntries ? null : '0,00',
+                  value: PolishNumbers.money(monthly.spentGrosz),
                   unit: 'PLN',
                 ),
                 second: SummaryMetricCard(
+                  key: const ValueKey('statistics-month-count'),
                   icon: Icons.local_gas_station_outlined,
                   title: 'Tankowania w miesiącu',
-                  value: widget.hasEntries ? null : '0',
+                  value: PolishNumbers.integer(BigInt.from(monthly.count)),
                   unit: 'tankowań',
                 ),
               ),
               const SizedBox(height: 12),
+              SummaryMetricCard(
+                key: const ValueKey('statistics-month-volume'),
+                icon: Icons.water_drop_outlined,
+                title: 'Paliwo w miesiącu',
+                value: PolishNumbers.decimal(monthly.volumeMl, 3),
+                unit: 'litrów',
+              ),
+              const SizedBox(height: 12),
               Text(
-                widget.hasEntries
-                    ? 'Statystyki miesięczne będą dostępne wkrótce.'
+                monthly.count > 0
+                    ? 'Liczba tankowań w wybranym miesiącu: ${monthly.count}.'
                     : 'Brak tankowań w wybranym miesiącu.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
               _heading('Spalanie i koszty'),
-              const _MetricPair(
+              DropdownButtonFormField<FuelType>(
+                key: ValueKey('statistics-fuel-${fuel.code}'),
+                initialValue: fuel,
+                decoration: const InputDecoration(
+                  labelText: 'Paliwo do pomiaru',
+                ),
+                isExpanded: true,
+                items: [
+                  for (final type in FuelType.values)
+                    DropdownMenuItem(value: type, child: Text(fuelLabel(type))),
+                ],
+                onChanged: (value) => setState(() => _selectedFuel = value),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Wybór paliwa dotyczy spalania i kosztu 100 km. Sumy zakupów obejmują wszystkie paliwa.',
+              ),
+              const SizedBox(height: 12),
+              _MetricPair(
                 first: SummaryMetricCard(
+                  key: const ValueKey('statistics-consumption'),
                   icon: Icons.speed_rounded,
                   title: 'Średnie spalanie',
                   unit: 'l/100 km',
+                  value: PolishNumbers.consumption(
+                    measurement.consumptionLitersPer100Km,
+                  ),
                 ),
                 second: SummaryMetricCard(
+                  key: const ValueKey('statistics-cost-100'),
                   icon: Icons.route_outlined,
                   title: 'Koszt 100 km',
                   unit: 'zł / 100 km',
+                  value: PolishNumbers.estimatedMoney(
+                    measurement.estimatedCostGroszPer100Km,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -197,9 +267,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        widget.hasEntries
-                            ? 'Obliczenia spalania i kosztu 100 km będą dostępne wkrótce.'
-                            : 'Gdy brakuje danych, zamiast wyniku pokazujemy „—”.',
+                        measurementExplanation(statistics, fuel: fuel),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

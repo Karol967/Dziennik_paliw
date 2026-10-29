@@ -1,6 +1,8 @@
 import '../../models/fuel_type.dart';
 import '../../models/refueling.dart';
+import '../../logic/fuel_statistics.dart';
 import 'refueling_view_data.dart';
+import 'statistics_presentation.dart';
 
 class RefuelingViewMapper {
   static String decimal(int units, int places) {
@@ -20,7 +22,7 @@ class RefuelingViewMapper {
       FuelType.diesel => 'Diesel',
       FuelType.lpg => 'LPG',
     },
-    cost: '—',
+    cost: PolishNumbers.money(FuelStatistics.refuelingCostGrosz(entry)),
     liters: decimal(entry.volumeMl, 3),
     odometer: entry.odometerKm.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),

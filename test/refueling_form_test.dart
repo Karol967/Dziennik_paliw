@@ -127,7 +127,7 @@ void main() {
         tester.widget<TextField>(field('price-per-liter')).controller!.text,
         '6,49',
       );
-      expect(find.text('— zł'), findsOneWidget);
+      expect(find.text('275,83 zł'), findsOneWidget);
     },
   );
 

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/refueling_repository.dart';
 import '../../logic/refueling_validation.dart';
+import '../../logic/fuel_statistics.dart';
 import '../../models/refueling.dart';
 
 class RefuelingController extends ChangeNotifier {
@@ -9,6 +10,8 @@ class RefuelingController extends ChangeNotifier {
 
   final RefuelingRepository _repository;
   List<Refueling> _entries = const [];
+  FuelStatistics _statistics = FuelStatistics([]);
+  FuelStatistics get statistics => _statistics;
   Future<void>? _loading;
   bool _disposed = false;
   bool _saving = false;
@@ -39,6 +42,7 @@ class RefuelingController extends ChangeNotifier {
     try {
       final entries = await _repository.getAll();
       _entries = List.unmodifiable(entries);
+      _statistics = FuelStatistics(_entries);
       loaded = true;
     } catch (_) {
       error = 'Nie udało się odczytać tankowań. Spróbuj ponownie.';
@@ -84,6 +88,7 @@ class RefuelingController extends ChangeNotifier {
         return time != 0 ? time : b.id!.compareTo(a.id!);
       });
     _entries = List.unmodifiable(sorted);
+    _statistics = FuelStatistics(_entries);
     _notify();
   }
 

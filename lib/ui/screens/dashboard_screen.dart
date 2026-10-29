@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../logic/fuel_statistics.dart';
+import '../view_data/statistics_presentation.dart';
+
 import '../widgets/summary_metric_card.dart';
 import '../widgets/refueling_history_card.dart';
 import '../view_data/refueling_view_data.dart';
@@ -11,6 +14,7 @@ class DashboardScreen extends StatelessWidget {
     required this.onShowHistory,
     this.latestEntry,
     this.onOpenEntry,
+    this.statistics,
     super.key,
   });
 
@@ -18,11 +22,15 @@ class DashboardScreen extends StatelessWidget {
   final VoidCallback onShowHistory;
   final RefuelingViewData? latestEntry;
   final ValueChanged<RefuelingViewData>? onOpenEntry;
+  final FuelStatistics? statistics;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final stats = statistics ?? FuelStatistics([]);
+    final now = DateTime.now();
+    final monthly = stats.monthlyTotals(year: now.year, month: now.month);
 
     return SingleChildScrollView(
       key: const PageStorageKey('dashboard'),
@@ -47,30 +55,43 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              _MonthlySpendingCard(hasEntries: latestEntry != null),
+              _MonthlySpendingCard(
+                key: const ValueKey('dashboard-month-spending'),
+                totals: monthly,
+              ),
               const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  const consumption = SummaryMetricCard(
+                  final consumption = SummaryMetricCard(
+                    key: const ValueKey('dashboard-consumption'),
                     icon: Icons.speed_rounded,
                     title: 'Średnie spalanie',
-                    unit: 'l/100 km',
+                    value: PolishNumbers.consumption(
+                      stats.averageConsumptionLitersPer100Km,
+                    ),
+                    unit: stats.hasConsumptionData
+                        ? 'l/100 km · ${fuelLabel(stats.measuredFuelTypes.single)}'
+                        : 'l/100 km',
                   );
-                  const cost = SummaryMetricCard(
+                  final cost = SummaryMetricCard(
+                    key: const ValueKey('dashboard-cost-100'),
                     icon: Icons.route_outlined,
                     title: 'Koszt 100 km',
                     unit: 'zł / 100 km',
+                    value: PolishNumbers.estimatedMoney(
+                      stats.estimatedCostGroszPer100Km,
+                    ),
                   );
                   final largeText =
                       MediaQuery.textScalerOf(context).scale(14) > 19;
 
                   if (constraints.maxWidth < 340 || largeText) {
-                    return const Column(
+                    return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [consumption, SizedBox(height: 12), cost],
                     );
                   }
-                  return const Row(
+                  return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(child: consumption),
@@ -92,10 +113,7 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      latestEntry != null
-                          ? 'Obliczenia spalania i kosztu 100 km będą dostępne wkrótce.'
-                          : 'Do obliczenia spalania i kosztu 100 km potrzebne są '
-                                'co najmniej dwa pełne tankowania.',
+                      measurementExplanation(stats),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -163,9 +181,9 @@ class DashboardScreen extends StatelessWidget {
 }
 
 class _MonthlySpendingCard extends StatelessWidget {
-  const _MonthlySpendingCard({required this.hasEntries});
+  const _MonthlySpendingCard({required this.totals, super.key});
 
-  final bool hasEntries;
+  final RefuelingTotals totals;
 
   @override
   Widget build(BuildContext context) {
@@ -205,7 +223,7 @@ class _MonthlySpendingCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text.rich(
                 TextSpan(
-                  text: hasEntries ? '—' : '0,00',
+                  text: PolishNumbers.money(totals.spentGrosz),
                   style: const TextStyle(
                     fontSize: 40,
                     fontWeight: FontWeight.w700,
@@ -223,8 +241,8 @@ class _MonthlySpendingCard extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                hasEntries
-                    ? 'Podsumowanie wydatków będzie dostępne wkrótce.'
+                totals.count > 0
+                    ? 'Tankowania w tym miesiącu: ${totals.count}'
                     : 'Brak tankowań w tym miesiącu',
                 style: const TextStyle(fontSize: 13),
               ),

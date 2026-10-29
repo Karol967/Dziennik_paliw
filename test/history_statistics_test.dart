@@ -156,9 +156,9 @@ void main() {
       );
       expect(
         metrics.where((card) => card.value == null).map((card) => card.title),
-        ['Średnie spalanie', 'Koszt 100 km'],
+        ['Średnia cena za litr', 'Średnie spalanie', 'Koszt 100 km'],
       );
-      expect(find.text('—'), findsNWidgets(2));
+      expect(find.text('—'), findsNWidgets(3));
       expect(find.text('0'), findsNWidgets(2));
       expect(
         find.textContaining('Potrzebne są co najmniej dwa pełne tankowania.'),

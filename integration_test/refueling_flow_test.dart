@@ -25,7 +25,8 @@ Finder field(String name) => find.descendant(
 );
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.testTextInput.register();
   const phase = String.fromEnvironment(
     'FUELTRACK_TEST_PHASE',
     defaultValue: 'create',
@@ -119,7 +120,7 @@ void main() {
       expect(find.text('Szczegóły tankowania'), findsOneWidget);
       expect(find.text('42,501 l'), findsOneWidget);
       expect(find.text('6,49 zł/l'), findsOneWidget);
-      expect(find.text('— zł'), findsOneWidget);
+      expect(find.text('275,83 zł'), findsOneWidget);
       for (final action in ['Edytuj', 'Usuń']) {
         expect(
           tester
