@@ -8,7 +8,9 @@ bez zmian, analiza bez problemów, wszystkie 25 testów zakończone powodzeniem.
 Obecna wersja zapisuje tankowania lokalnie w SQLite i odczytuje je w historii,
 szczegółach oraz karcie ostatniego tankowania. Etap 3A zapisano w commicie `6fe1912`,
 a etap 3B w `2c44531` (69 testów przed commitem). Etap 3C dodaje edycję, usuwanie
-i walidację chronologii. Obliczenia nadal czekają na zatwierdzenie etapu 4.
+i walidację chronologii; zamknięto go commitem `1f04d5e` po przejściu 89 testów.
+Etap 4A zawiera samą logikę kosztów i statystyk. Wyniki nie są jeszcze podłączone
+do ekranów — etap 4B czeka na osobną zgodę. Obecny wygląd aplikacji jest zachowany.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
 ## Etap 1 — konfiguracja
@@ -293,7 +295,111 @@ klawiatury emulatora nie nadpisywały wartości. SQLite pozostaje natywne.
 6. Zamknij i uruchom ponownie aplikację bez odinstalowywania i czyszczenia danych.
    Edycje i usunięcia mają pozostać zapisane. Koszty i spalanie nadal mają `—`.
 
-Etap 4 wymaga osobnego zatwierdzenia i nie został rozpoczęty.
+## Etap 4A — logika obliczeń
+
+`lib/logic/fuel_statistics.dart` przyjmuje migawkę modeli `Refueling`.
+Nie importuje Fluttera, bazy ani repozytorium i nie wykonuje żadnego zapisu.
+Po zmianie, dodaniu lub usunięciu rekordu należy utworzyć nowy `FuelStatistics`
+z aktualną listą. Poprzedni wynik pozostaje niezmieniony.
+Na tym etapie kontroler i ekrany nie importują nowej logiki; koszty i wskaźniki
+w aplikacji nadal pokazują dotychczasowe elementy zastępcze.
+
+### Jednostki i zasady finansowe
+
+- Kwoty zakupów są całkowitymi groszami, paliwo całkowitymi mililitrami.
+  Iloczyny i sumy korzystają z `BigInt`, więc nie przepełniają się również
+  przy wartościach dopuszczonych przez 64-bitowy INTEGER modelu i SQLite.
+- Koszt tankowania: `volumeMl × pricePerLiterGrosz / 1000`, zaokrąglony
+  **do pełnego grosza, połowa w górę**. Przykładowo 0,499 gr → 0 gr,
+  0,500 gr → 1 gr, 1,500 gr → 2 gr. Model dopuszcza wyłącznie dodatnie ilości i ceny.
+- Wydatki ogólne i miesięczne są sumą już zaokrąglonych kosztów poszczególnych
+  tankowań. Nie zaokrąglamy ponownie sumy surowych iloczynów.
+- Średnia cena za litr jest ważona ilością: `Σ(ml × cena gr/l) / Σml`.
+  Nie dzielimy zaokrąglonych wydatków przez litry, bo mogłoby to zmienić wynik.
+- `ExactRatio` przechowuje dokładny ułamek i umożliwia zaokrąglenie metodą
+  `roundHalfUp(decimalPlaces: ...)`. Nie zamienia kwot na `double`.
+  Średnia cena ma jednostkę gr/l; `roundHalfUp()` daje pełne grosze/litr.
+  Spalanie ma jednostkę l/100 km; `roundHalfUp(decimalPlaces: 2)` daje setne tej jednostki.
+- Wszystkie zakupy, także częściowe i różnych paliw, wchodzą do sum wydatków,
+  ilości i liczby tankowań oraz do średniej ceny. Filtr miesiąca korzysta z roku
+  i miesiąca w zapisanym przesunięciu strefy wpisu, a nie z aktualnej strefy telefonu.
+  Filtr nie wpływa na globalne odcinki pomiaru spalania.
+
+### Spalanie i szacunkowy koszt 100 km
+
+1. Rekordy są sortowane rosnąco według momentów UTC, bez zmiany wejściowej listy.
+2. Pierwsze pełne tankowanie rozpoczyna pomiar. Jego ilość i koszt są wyłączone.
+3. Sumowane są wszystkie kolejne tankowania częściowe i pełne zamykające odcinek.
+   Dystans to różnica przebiegów pełnych tankowań.
+4. Każde zamykające pełne staje się początkiem następnego odcinka, bez ponownego
+   wliczania jego paliwa. Otwartego końca po ostatnim pełnym nie uwzględniamy.
+5. Średnie spalanie: `Σml / (10 × Σkm)` w l/100 km, czyli suma paliwa i dystansów
+   poprawnych odcinków, a nie średnia arytmetyczna ich wskaźników.
+6. Szacunkowy koszt: `100 × Σkosztów uzupełnień w gr / Σkm`, w gr/100 km.
+   Używa rzeczywistych zapisanych cen każdego tankowania należącego do odcinka.
+   Jest to **szacunek**, ponieważ nie znamy dokładnej ceny i składu paliwa
+   pozostającego w baku na początku pomiaru. Odpowiedni wynik API jest nazwany
+   `estimatedCostGroszPer100Km`; nie należy prezentować go jako dokładnego kosztu zużycia.
+
+Odrzucane odcinki zachowują przyczynę w `MeasurementExclusion`:
+
+- `mixedFuels`: różne paliwa w którymkolwiek wpisie odcinka, także w tankowaniu
+  początkowym. Nie da się wiarygodnie przypisać wspólnego dystansu jednemu paliwu.
+- `nonPositiveDistance`: dystans zerowy lub ujemny; nie dzielimy przez zero.
+- `decreasingOdometer`: przebieg maleje wewnątrz odcinka, nawet gdy końcowa różnica jest dodatnia.
+- `ambiguousTimestamp`: kilka tankowań ma identyczny moment. ID nie dowodzi
+  ich fizycznej kolejności, więc odcinki dotykające takich wpisów są pomijane.
+
+Po odrzuconym odcinku ostatnie pełne tankowanie nadal wyznacza nowy punkt startowy.
+Paliwa z odrzuconego odcinka nie przenosimy do kolejnego. Równy przebieg przy
+częściowym tankowaniu jest dozwolony, jeżeli cały odcinek ma dodatni dystans.
+Brak co najmniej jednego poprawnego zamkniętego odcinka daje `null` dla spalania
+i kosztu 100 km. Puste sumy zakupów wynoszą zero, a pusta średnia cena jest `null`.
+
+**Ograniczenie wielu paliw:** nawet poprawnych, oddzielnych odcinków różnych
+paliw nie łączymy w jedno spalanie l/100 km. Są dostępne osobno w `usableIntervals`,
+ale wspólne spalanie jest `null`, gdy `measuredFuelTypes` zawiera więcej niż jedno paliwo.
+Koszt w PLN można zsumować po rozłącznych dystansach tych poprawnych odcinków.
+Odcinki mieszające paliwa nie wchodzą ani do spalania, ani do kosztu 100 km.
+Nie należy odfiltrowywać innych paliw z listy przed wyznaczeniem odcinków,
+bo ukryłoby to informację o mieszanym odcinku.
+
+Do pomiaru potrzebne są co najmniej dwa pełne tankowania jednego paliwa,
+rosnący dystans oraz komplet wpisów pomiędzy nimi. Metoda zakłada podobny poziom
+napełnienia baku przy obu pełnych tankowaniach. Nie odtwarza pominiętych lub usuniętych zakupów.
+
+### API i przykłady
+
+| API | Wynik / jednostka |
+| --- | --- |
+| `FuelStatistics.refuelingCostGrosz(record)` | `BigInt`, koszt jednego tankowania w gr |
+| `FuelStatistics(records).totals` | Liczba wpisów, suma ml, wydatki gr, ważona cena gr/l |
+| `monthlyTotals(year: ..., month: ...)` | Takie same sumy dla wybranego miesiąca i roku |
+| `intervals` / `usableIntervals` | Wszystkie zamknięte / poprawne odcinki |
+| `averageConsumptionLitersPer100Km` | Dokładny ułamek l/100 km lub `null` |
+| `estimatedCostGroszPer100Km` | Dokładny ułamek szacunkowych gr/100 km lub `null` |
+
+Przykłady kontrolowane, obecne wyłącznie w testach:
+
+| Dane | Oczekiwany wynik |
+| --- | --- |
+| 42,501 l × 6,49 zł/l | Koszt **275,83 zł** |
+| 0,001 l × 5,00 zł/l | Koszt **0,01 zł** po zaokrągleniu połowy grosza |
+| 40 l po 6,00 zł + 10 l po 8,00 zł | Wydatki **320,00 zł**, ilość **50 l**, średnia cena **6,40 zł/l** |
+| Pełne przy 10 000 km; częściowe 15 l po 6,00 zł; pełne 25 l po 7,00 zł przy 10 500 km | **8,00 l/100 km**, szacunkowo **53,00 zł/100 km**; początkowe paliwo wyłączone |
+| Pełne przy 10 000 km; pełne 40 l po 6,00 zł przy 10 500 km; pełne 90 l po 7,00 zł przy 12 000 km | **6,50 l/100 km**, szacunkowo **43,50 zł/100 km**; łącznie 130 l / 2000 km |
+
+Nowe testy nie otwierają SQLite i nie potrzebują emulatora. Obejmują koszty,
+granice grosza, duże wartości, strefy i krańce zakresu dat, miesiące, ceny ważone,
+pełne/częściowe tankowania, niepoprawne i mieszane odcinki, brak danych oraz
+ponowne obliczenia po edycji i usunięciu. Uruchomienie samej logiki:
+
+```powershell
+flutter test test/logic/fuel_statistics_test.dart
+```
+
+Nie zmieniono schematu SQLite, bibliotek, formularza, pulpitu, historii ani statystyk UI.
+**Etap 4B nie został rozpoczęty i wymaga osobnego potwierdzenia.**
 
 ## Środowisko
 
@@ -335,6 +441,8 @@ lib/
   data/refueling_repository.dart # pełne CRUD w SQLite
   logic/refueling_input.dart   # walidacja i dokładna konwersja wejścia
   logic/refueling_validation.dart # chronologia przebiegu i błędy domenowe
+  logic/exact_ratio.dart       # dokładne ułamki i zaokrąglanie połowy w górę
+  logic/fuel_statistics.dart   # koszty, ceny ważone i odcinki między pełnymi
   ui/
     controllers/refueling_controller.dart # współdzielony stan CRUD
     screens/home_shell.dart    # zakładki i otwieranie widoku dodawania
@@ -368,6 +476,7 @@ test/
   data/refueling_repository_test.dart # CRUD i trwałość pliku
   logic/refueling_input_test.dart # przecinek, precyzja i zakres wartości
   logic/refueling_crud_test.dart # chronologia, zachowanie ID/GPS i trwałość CRUD
+  logic/fuel_statistics_test.dart # czysta logika kosztów i pomiaru spalania
   refueling_flow_test.dart     # pełny przepływ i błędy SQLite w interfejsie
   refueling_crud_flow_test.dart # edycja, usuwanie, potwierdzenia i błędy
   support/app_test_harness.dart # izolowana baza dla testów ekranów
@@ -405,11 +514,11 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 44 pliki, poprawne |
+| Formatowanie | 47 plików, poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 89 testów przeszło |
-| Test CRUD Android 17: create / verify / empty | Wszystkie trzy fazy przeszły; edycja i usunięcie przetrwały nowe procesy |
-| `flutter build apk --debug --no-pub` | Etap 3C: zwykłe APK `production` zbudowane poprawnie |
+| `flutter test --no-pub` | 128 testów przeszło, w tym 39 nowych testów logiki 4A |
+| Test CRUD Android 17: create / verify / empty | Etap 3C: wszystkie trzy fazy przeszły; edycja i usunięcie przetrwały nowe procesy |
+| `flutter build apk --debug --no-pub` | Etap 4A: zwykłe APK `production` zbudowane poprawnie |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
 | Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
