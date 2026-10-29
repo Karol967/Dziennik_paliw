@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fueltrack/app.dart';
+
+import 'support/app_test_harness.dart';
+
 import 'package:fueltrack/ui/screens/history_screen.dart';
 import 'package:fueltrack/ui/screens/refueling_details_screen.dart';
 import 'package:fueltrack/ui/screens/statistics_screen.dart';
@@ -28,7 +30,7 @@ void main() {
   testWidgets(
     'Pusta historia otwiera formularz i nie dodaje wpisu po powrocie',
     (tester) async {
-      await tester.pumpWidget(const FuelTrackApp());
+      await pumpFuelTrackApp(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Historia'));
       await tester.pumpAndSettle();
@@ -189,7 +191,7 @@ void main() {
   });
 
   testWidgets('Wybrany miesiąc pozostaje po zmianie zakładki', (tester) async {
-    await tester.pumpWidget(const FuelTrackApp());
+    await pumpFuelTrackApp(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Statystyki'));
     await tester.pumpAndSettle();

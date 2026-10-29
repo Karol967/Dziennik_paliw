@@ -1,4 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../../data/app_database.dart';
+import '../../data/refueling_repository.dart';
+import '../controllers/refueling_controller.dart';
+import '../view_data/refueling_view_mapper.dart';
 
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
@@ -6,7 +13,9 @@ import 'refueling_form_screen.dart';
 import 'statistics_screen.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({this.controller, super.key});
+
+  final RefuelingController? controller;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -14,11 +23,32 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
+  AppDatabase? _ownedDatabase;
+  late final RefuelingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.controller == null) _ownedDatabase = AppDatabase();
+    _controller =
+        widget.controller ??
+        RefuelingController(RefuelingRepository(_ownedDatabase!));
+    if (!_controller.initialized) unawaited(_controller.load());
+  }
+
+  @override
+  void dispose() {
+    if (_ownedDatabase != null) {
+      _controller.dispose();
+      unawaited(_ownedDatabase!.close());
+    }
+    super.dispose();
+  }
 
   void _openRefueling() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => const RefuelingFormScreen(),
+        builder: (context) => RefuelingFormScreen(onSave: _controller.add),
       ),
     );
   }
@@ -27,79 +57,118 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
-    return PopScope(
-      canPop: _selectedIndex == 0,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _selectedIndex != 0) {
-          setState(() => _selectedIndex = 0);
-        }
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          toolbarHeight: 72,
-          title: Row(
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Icon(
-                    Icons.local_gas_station_rounded,
-                    color: colors.onPrimaryContainer,
-                    size: 24,
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, child) {
+        final entries = _controller.entries
+            .map(RefuelingViewMapper.fromModel)
+            .toList();
+        return PopScope(
+          canPop: _selectedIndex == 0,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop && _selectedIndex != 0) {
+              setState(() => _selectedIndex = 0);
+            }
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              toolbarHeight: 72,
+              title: Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.local_gas_station_rounded,
+                        color: colors.onPrimaryContainer,
+                        size: 24,
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'FuelTrack',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            body: SafeArea(
+              bottom: false,
+              child: !_controller.initialized || _controller.loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        semanticsLabel: 'Wczytywanie tankowań',
+                      ),
+                    )
+                  : _controller.error != null
+                  ? Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _controller.error!,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _controller.load,
+                              child: const Text('Spróbuj ponownie'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : IndexedStack(
+                      index: _selectedIndex,
+                      children: [
+                        DashboardScreen(
+                          onAddRefueling: _openRefueling,
+                          onShowHistory: () =>
+                              setState(() => _selectedIndex = 1),
+                          latestEntry: entries.isEmpty ? null : entries.first,
+                        ),
+                        HistoryScreen(
+                          onAddRefueling: _openRefueling,
+                          entries: entries,
+                        ),
+                        StatisticsScreen(hasEntries: entries.isNotEmpty),
+                      ],
+                    ),
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: (index) =>
+                  setState(() => _selectedIndex = index),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  selectedIcon: Icon(Icons.dashboard_rounded),
+                  label: 'Pulpit',
                 ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'FuelTrack',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                NavigationDestination(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  selectedIcon: Icon(Icons.receipt_long_rounded),
+                  label: 'Historia',
                 ),
-              ),
-            ],
+                NavigationDestination(
+                  icon: Icon(Icons.bar_chart_outlined),
+                  selectedIcon: Icon(Icons.bar_chart_rounded),
+                  label: 'Statystyki',
+                ),
+              ],
+            ),
           ),
-        ),
-        body: SafeArea(
-          bottom: false,
-          child: IndexedStack(
-            index: _selectedIndex,
-            children: [
-              DashboardScreen(
-                onAddRefueling: _openRefueling,
-                onShowHistory: () => setState(() => _selectedIndex = 1),
-              ),
-              HistoryScreen(onAddRefueling: _openRefueling),
-              const StatisticsScreen(),
-            ],
-          ),
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: (index) =>
-              setState(() => _selectedIndex = index),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard_rounded),
-              label: 'Pulpit',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long_rounded),
-              label: 'Historia',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.bar_chart_outlined),
-              selectedIcon: Icon(Icons.bar_chart_rounded),
-              label: 'Statystyki',
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 }

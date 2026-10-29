@@ -1,5 +1,5 @@
-/// Dane prezentacyjne wpisu. Liczby są już sformatowanym tekstem;
-/// obliczenia i mapowanie z bazy dołączymy w kolejnych etapach.
+/// Dane prezentacyjne wpisu, mapowane z modelu na sformatowany tekst.
+/// Koszt pozostaje niedostępny do etapu obliczeń.
 class RefuelingViewData {
   const RefuelingViewData({
     required this.dateTime,
@@ -14,9 +14,13 @@ class RefuelingViewData {
     this.address,
     this.latitude,
     this.longitude,
+    this.id,
+    this.sortTime,
   });
 
   final DateTime dateTime;
+  final int? id;
+  final DateTime? sortTime;
   final String fuel;
   final String cost;
   final String liters;

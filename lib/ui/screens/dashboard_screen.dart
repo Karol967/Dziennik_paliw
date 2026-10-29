@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../widgets/summary_metric_card.dart';
+import '../widgets/refueling_history_card.dart';
+import '../view_data/refueling_view_data.dart';
+import 'refueling_details_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     required this.onAddRefueling,
     required this.onShowHistory,
+    this.latestEntry,
     super.key,
   });
 
   final VoidCallback onAddRefueling;
   final VoidCallback onShowHistory;
+  final RefuelingViewData? latestEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +45,7 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              const _MonthlySpendingCard(),
+              _MonthlySpendingCard(hasEntries: latestEntry != null),
               const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -85,8 +90,10 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Do obliczenia spalania i kosztu 100 km potrzebne są '
-                      'co najmniej dwa pełne tankowania.',
+                      latestEntry != null
+                          ? 'Obliczenia spalania i kosztu 100 km będą dostępne wkrótce.'
+                          : 'Do obliczenia spalania i kosztu 100 km potrzebne są '
+                                'co najmniej dwa pełne tankowania.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -131,7 +138,18 @@ class DashboardScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              const _LastRefuelingCard(),
+              if (latestEntry == null)
+                const _LastRefuelingCard()
+              else
+                RefuelingHistoryCard(
+                  entry: latestEntry!,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) =>
+                          RefuelingDetailsScreen(entry: latestEntry!),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -141,7 +159,9 @@ class DashboardScreen extends StatelessWidget {
 }
 
 class _MonthlySpendingCard extends StatelessWidget {
-  const _MonthlySpendingCard();
+  const _MonthlySpendingCard({required this.hasEntries});
+
+  final bool hasEntries;
 
   @override
   Widget build(BuildContext context) {
@@ -179,11 +199,14 @@ class _MonthlySpendingCard extends StatelessWidget {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 8),
-              const Text.rich(
+              Text.rich(
                 TextSpan(
-                  text: '0,00',
-                  style: TextStyle(fontSize: 40, fontWeight: FontWeight.w700),
-                  children: [
+                  text: hasEntries ? '—' : '0,00',
+                  style: const TextStyle(
+                    fontSize: 40,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  children: const [
                     TextSpan(
                       text: ' zł',
                       style: TextStyle(
@@ -195,9 +218,11 @@ class _MonthlySpendingCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Brak tankowań w tym miesiącu',
-                style: TextStyle(fontSize: 13),
+              Text(
+                hasEntries
+                    ? 'Podsumowanie wydatków będzie dostępne wkrótce.'
+                    : 'Brak tankowań w tym miesiącu',
+                style: const TextStyle(fontSize: 13),
               ),
             ],
           ),

@@ -5,7 +5,9 @@ import '../widgets/page_heading.dart';
 import '../widgets/summary_metric_card.dart';
 
 class StatisticsScreen extends StatefulWidget {
-  const StatisticsScreen({super.key});
+  const StatisticsScreen({this.hasEntries = false, super.key});
+
+  final bool hasEntries;
 
   @override
   State<StatisticsScreen> createState() => _StatisticsScreenState();
@@ -80,7 +82,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '0,00 zł',
+                        widget.hasEntries ? '— zł' : '0,00 zł',
                         style: theme.textTheme.headlineLarge?.copyWith(
                           color: colors.onPrimaryContainer,
                           fontWeight: FontWeight.w700,
@@ -88,7 +90,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Twój dziennik jest jeszcze pusty.',
+                        widget.hasEntries
+                            ? 'Podsumowania będą dostępne wkrótce.'
+                            : 'Twój dziennik jest jeszcze pusty.',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onPrimaryContainer,
                         ),
@@ -98,17 +102,17 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              const _MetricPair(
+              _MetricPair(
                 first: SummaryMetricCard(
                   icon: Icons.water_drop_outlined,
                   title: 'Zatankowane paliwo',
-                  value: '0,00',
+                  value: widget.hasEntries ? null : '0,00',
                   unit: 'litrów łącznie',
                 ),
                 second: SummaryMetricCard(
                   icon: Icons.receipt_long_outlined,
                   title: 'Liczba tankowań',
-                  value: '0',
+                  value: widget.hasEntries ? null : '0',
                   unit: 'wpisów łącznie',
                 ),
               ),
@@ -133,23 +137,25 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              const _MetricPair(
+              _MetricPair(
                 first: SummaryMetricCard(
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Wydatki w miesiącu',
-                  value: '0,00',
+                  value: widget.hasEntries ? null : '0,00',
                   unit: 'PLN',
                 ),
                 second: SummaryMetricCard(
                   icon: Icons.local_gas_station_outlined,
                   title: 'Tankowania w miesiącu',
-                  value: '0',
+                  value: widget.hasEntries ? null : '0',
                   unit: 'tankowań',
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'Brak tankowań w wybranym miesiącu.',
+                widget.hasEntries
+                    ? 'Statystyki miesięczne będą dostępne wkrótce.'
+                    : 'Brak tankowań w wybranym miesiącu.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -191,7 +197,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Gdy brakuje danych, zamiast wyniku pokazujemy „—”.',
+                        widget.hasEntries
+                            ? 'Obliczenia spalania i kosztu 100 km będą dostępne wkrótce.'
+                            : 'Gdy brakuje danych, zamiast wyniku pokazujemy „—”.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fueltrack/app.dart';
+
+import 'support/app_test_harness.dart';
 
 void main() {
   testWidgets('Pokazuje polski pulpit bez fikcyjnych tankowań', (tester) async {
-    await tester.pumpWidget(const FuelTrackApp());
+    await pumpFuelTrackApp(tester);
     await tester.pumpAndSettle();
 
     expect(find.text('FuelTrack'), findsOneWidget);
@@ -21,7 +22,7 @@ void main() {
   testWidgets('Przełącza zakładki i wraca przyciskiem systemowym na pulpit', (
     tester,
   ) async {
-    await tester.pumpWidget(const FuelTrackApp());
+    await pumpFuelTrackApp(tester);
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Historia'));
@@ -41,7 +42,7 @@ void main() {
   testWidgets('Otwiera osobny widok dodawania i pozwala wrócić', (
     tester,
   ) async {
-    await tester.pumpWidget(const FuelTrackApp());
+    await pumpFuelTrackApp(tester);
     await tester.pumpAndSettle();
     final addButton = find.widgetWithText(FilledButton, 'Dodaj tankowanie');
     await tester.ensureVisible(addButton);
@@ -61,7 +62,7 @@ void main() {
   testWidgets('Odnośnik historii działa i zachowuje przewinięcie pulpitu', (
     tester,
   ) async {
-    await tester.pumpWidget(const FuelTrackApp());
+    await pumpFuelTrackApp(tester);
     await tester.pumpAndSettle();
     final historyLink = find.text('Zobacz historię');
     await tester.ensureVisible(historyLink);
@@ -96,7 +97,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-      await tester.pumpWidget(const FuelTrackApp());
+      await pumpFuelTrackApp(tester);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 

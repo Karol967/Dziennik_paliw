@@ -30,7 +30,12 @@ class HistoryScreen extends StatelessWidget {
     final theme = Theme.of(context);
     // Sortowanie dotyczy wyłącznie prezentacji, bez modyfikowania źródłowej listy.
     final sorted = List<RefuelingViewData>.of(entries)
-      ..sort((a, b) => b.dateTime.compareTo(a.dateTime));
+      ..sort((a, b) {
+        final time = (b.sortTime ?? b.dateTime).compareTo(
+          a.sortTime ?? a.dateTime,
+        );
+        return time != 0 ? time : (b.id ?? 0).compareTo(a.id ?? 0);
+      });
     final groups = <DateTime, List<RefuelingViewData>>{};
     for (final entry in sorted) {
       final month = DateTime(entry.dateTime.year, entry.dateTime.month);

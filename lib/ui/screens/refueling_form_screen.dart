@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../logic/refueling_input.dart';
+import '../../models/fuel_type.dart';
+import '../../models/refueling.dart';
+
 import '../forms/refueling_form_values.dart';
 import '../widgets/form_picker_button.dart';
 import '../widgets/refueling_form_previews.dart';
@@ -7,9 +11,10 @@ import '../widgets/refueling_form_section.dart';
 import '../widgets/refueling_number_field.dart';
 
 class RefuelingFormScreen extends StatefulWidget {
-  const RefuelingFormScreen({this.initialValues, super.key});
+  const RefuelingFormScreen({this.initialValues, this.onSave, super.key});
 
   final RefuelingFormValues? initialValues;
+  final Future<void> Function(Refueling)? onSave;
 
   @override
   State<RefuelingFormScreen> createState() => _RefuelingFormScreenState();
@@ -24,6 +29,10 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
   late final TextEditingController _price;
   late final TextEditingController _station;
   late final TextEditingController _note;
+  final _formKey = GlobalKey<FormState>();
+  bool _submitted = false;
+  bool _saving = false;
+  String? _saveError;
 
   bool get _isEditing => widget.initialValues != null;
 
@@ -54,6 +63,55 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
 
   void _dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
+  Future<void> _save() async {
+    if (_saving || widget.onSave == null || _isEditing) return;
+    setState(() {
+      _submitted = true;
+      _saveError = null;
+    });
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && invalid.first.mounted) {
+          Scrollable.ensureVisible(
+            invalid.first.context,
+            alignment: 0.15,
+            duration: const Duration(milliseconds: 250),
+          );
+        }
+      });
+      return;
+    }
+    _dismissKeyboard();
+    setState(() => _saving = true);
+    try {
+      final entry = RefuelingInput.parse(
+        dateTime: _dateTime,
+        odometer: _odometer.text,
+        liters: _liters.text,
+        price: _price.text,
+        fuel: switch (_fuel) {
+          FuelOption.gasoline => FuelType.petrol,
+          FuelOption.diesel => FuelType.diesel,
+          FuelOption.lpg => FuelType.lpg,
+        },
+        fullTank: _fullTank,
+        station: _station.text,
+        note: _note.text,
+      );
+      await widget.onSave!(entry);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _saveError = 'Nie udało się zapisać tankowania. Dane pozostają w formularzu. Spróbuj ponownie.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _pickDate() async {
     _dismissKeyboard();
     final now = DateTime.now();
@@ -76,6 +134,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
         _dateTime.minute,
       );
     });
+    if (_submitted) _formKey.currentState?.validate();
   }
 
   Future<void> _pickTime() async {
@@ -99,6 +158,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
         selected.minute,
       );
     });
+    if (_submitted) _formKey.currentState?.validate();
   }
 
   @override
@@ -106,196 +166,269 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edytuj tankowanie' : 'Dodaj tankowanie'),
-        actions: [
-          if (MediaQuery.viewInsetsOf(context).bottom > 0)
-            IconButton(
-              onPressed: _dismissKeyboard,
-              tooltip: 'Ukryj klawiaturę',
-              icon: const Icon(Icons.keyboard_hide_outlined),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          key: const PageStorageKey('refueling-form'),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 680),
-              child: Form(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Dane tankowania',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Wpisz szczegóły wizyty na stacji.',
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    RefuelingFormSection(
-                      title: 'Data i przebieg',
-                      icon: Icons.calendar_today_outlined,
-                      child: Column(
-                        children: [
-                          AdaptiveFormRow(
-                            first: FormPickerButton(
-                              key: const ValueKey('refueling-date'),
-                              label: 'Data',
-                              value: localizations.formatCompactDate(_dateTime),
-                              icon: Icons.calendar_today_outlined,
-                              onPressed: _pickDate,
-                            ),
-                            second: FormPickerButton(
-                              key: const ValueKey('refueling-time'),
-                              label: 'Godzina',
-                              value: localizations.formatTimeOfDay(
-                                TimeOfDay.fromDateTime(_dateTime),
-                                alwaysUse24HourFormat: true,
-                              ),
-                              icon: Icons.schedule_outlined,
-                              onPressed: _pickTime,
-                            ),
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: !_saving,
+          title: Text(_isEditing ? 'Edytuj tankowanie' : 'Dodaj tankowanie'),
+          actions: [
+            if (MediaQuery.viewInsetsOf(context).bottom > 0)
+              IconButton(
+                onPressed: _dismissKeyboard,
+                tooltip: 'Ukryj klawiaturę',
+                icon: const Icon(Icons.keyboard_hide_outlined),
+              ),
+          ],
+        ),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            key: const PageStorageKey('refueling-form'),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: AbsorbPointer(
+                  absorbing: _saving,
+                  child: Form(
+                    key: _formKey,
+                    autovalidateMode: _submitted
+                        ? AutovalidateMode.onUserInteraction
+                        : AutovalidateMode.disabled,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Dane tankowania',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(height: 20),
-                          RefuelingNumberField(
-                            key: const ValueKey('odometer'),
-                            controller: _odometer,
-                            label: 'Przebieg',
-                            unit: 'km',
-                            decimal: false,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Wpisz szczegóły wizyty na stacji.',
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    RefuelingFormSection(
-                      title: 'Paliwo',
-                      icon: Icons.local_gas_station_outlined,
-                      child: Column(
-                        children: [
-                          DropdownButtonFormField<FuelOption>(
-                            key: const ValueKey('fuel-type'),
-                            initialValue: _fuel,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Rodzaj paliwa',
-                            ),
-                            items: [
-                              for (final fuel in FuelOption.values)
-                                DropdownMenuItem(
-                                  value: fuel,
-                                  child: Text(fuel.label),
+                        ),
+                        const SizedBox(height: 24),
+                        RefuelingFormSection(
+                          title: 'Data i przebieg',
+                          icon: Icons.calendar_today_outlined,
+                          child: Column(
+                            children: [
+                              FormField<DateTime>(
+                                initialValue: _dateTime,
+                                validator: (_) =>
+                                    RefuelingInput.dateError(_dateTime),
+                                builder: (field) => Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    AdaptiveFormRow(
+                                      first: FormPickerButton(
+                                        key: const ValueKey('refueling-date'),
+                                        label: 'Data',
+                                        value: localizations.formatCompactDate(
+                                          _dateTime,
+                                        ),
+                                        icon: Icons.calendar_today_outlined,
+                                        onPressed: _pickDate,
+                                      ),
+                                      second: FormPickerButton(
+                                        key: const ValueKey('refueling-time'),
+                                        label: 'Godzina',
+                                        value: localizations.formatTimeOfDay(
+                                          TimeOfDay.fromDateTime(_dateTime),
+                                          alwaysUse24HourFormat: true,
+                                        ),
+                                        icon: Icons.schedule_outlined,
+                                        onPressed: _pickTime,
+                                      ),
+                                    ),
+                                    if (field.hasError)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Text(
+                                          field.errorText!,
+                                          style: TextStyle(
+                                            color: theme.colorScheme.error,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
+                              ),
+                              const SizedBox(height: 20),
+                              RefuelingNumberField(
+                                key: const ValueKey('odometer'),
+                                controller: _odometer,
+                                label: 'Przebieg',
+                                unit: 'km',
+                                decimal: false,
+                                validator: (value) =>
+                                    RefuelingInput.numberError(
+                                      value,
+                                      RefuelingInput.parseOdometer,
+                                    ),
+                              ),
                             ],
-                            onChanged: (fuel) {
-                              if (fuel != null) setState(() => _fuel = fuel);
-                            },
                           ),
-                          const SizedBox(height: 20),
-                          AdaptiveFormRow(
-                            first: RefuelingNumberField(
-                              key: const ValueKey('liters'),
-                              controller: _liters,
-                              label: 'Ilość paliwa',
-                              unit: 'l',
-                            ),
-                            second: RefuelingNumberField(
-                              key: const ValueKey('price-per-liter'),
-                              controller: _price,
-                              label: 'Cena za litr',
-                              unit: 'PLN/l',
+                        ),
+                        const SizedBox(height: 16),
+                        RefuelingFormSection(
+                          title: 'Paliwo',
+                          icon: Icons.local_gas_station_outlined,
+                          child: Column(
+                            children: [
+                              DropdownButtonFormField<FuelOption>(
+                                key: const ValueKey('fuel-type'),
+                                initialValue: _fuel,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Rodzaj paliwa',
+                                ),
+                                items: [
+                                  for (final fuel in FuelOption.values)
+                                    DropdownMenuItem(
+                                      value: fuel,
+                                      child: Text(fuel.label),
+                                    ),
+                                ],
+                                onChanged: (fuel) {
+                                  if (fuel != null) {
+                                    setState(() => _fuel = fuel);
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 20),
+                              AdaptiveFormRow(
+                                first: RefuelingNumberField(
+                                  key: const ValueKey('liters'),
+                                  controller: _liters,
+                                  label: 'Ilość paliwa',
+                                  unit: 'l',
+                                  validator: (value) =>
+                                      RefuelingInput.numberError(
+                                        value,
+                                        RefuelingInput.parseLiters,
+                                      ),
+                                ),
+                                second: RefuelingNumberField(
+                                  key: const ValueKey('price-per-liter'),
+                                  controller: _price,
+                                  label: 'Cena za litr',
+                                  unit: 'PLN/l',
+                                  validator: (value) =>
+                                      RefuelingInput.numberError(
+                                        value,
+                                        RefuelingInput.parsePrice,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Tankowanie do pełna'),
+                                subtitle: const Text(
+                                  'Pomaga poprawnie obliczać średnie spalanie.',
+                                ),
+                                value: _fullTank,
+                                onChanged: (value) =>
+                                    setState(() => _fullTank = value),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const RefuelingCostPreview(),
+                        const SizedBox(height: 16),
+                        RefuelingFormSection(
+                          title: 'Informacje dodatkowe',
+                          icon: Icons.notes_rounded,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Te pola możesz pozostawić puste.',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(height: 20),
+                              TextFormField(
+                                key: const ValueKey('station'),
+                                controller: _station,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nazwa stacji',
+                                ),
+                                textCapitalization: TextCapitalization.words,
+                                textInputAction: TextInputAction.next,
+                                onTapOutside: (_) => _dismissKeyboard(),
+                                onFieldSubmitted: (_) =>
+                                    FocusScope.of(context).nextFocus(),
+                              ),
+                              const SizedBox(height: 20),
+                              TextFormField(
+                                key: const ValueKey('note'),
+                                controller: _note,
+                                decoration: const InputDecoration(
+                                  labelText: 'Notatka',
+                                  alignLabelWithHint: true,
+                                ),
+                                minLines: 3,
+                                maxLines: 5,
+                                keyboardType: TextInputType.multiline,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                onTapOutside: (_) => _dismissKeyboard(),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const RefuelingLocationPreview(),
+                        const SizedBox(height: 24),
+                        if (_saveError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _saveError!,
+                                style: TextStyle(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          SwitchListTile.adaptive(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Tankowanie do pełna'),
-                            subtitle: const Text(
-                              'Pomaga poprawnie obliczać średnie spalanie.',
-                            ),
-                            value: _fullTank,
-                            onChanged: (value) =>
-                                setState(() => _fullTank = value),
+                        FilledButton(
+                          onPressed:
+                              _saving || _isEditing || widget.onSave == null
+                              ? null
+                              : _save,
+                          child: Text(
+                            _saving
+                                ? 'Zapisywanie…'
+                                : _isEditing
+                                ? 'Zapisz zmiany'
+                                : 'Zapisz tankowanie',
+                            textAlign: TextAlign.center,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    const RefuelingCostPreview(),
-                    const SizedBox(height: 16),
-                    RefuelingFormSection(
-                      title: 'Informacje dodatkowe',
-                      icon: Icons.notes_rounded,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+                        ),
+                        const SizedBox(height: 12),
+                        if (_isEditing || widget.onSave == null)
                           Text(
-                            'Te pola możesz pozostawić puste.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
+                            'Zapisywanie tankowań jest jeszcze niedostępne.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
-                          const SizedBox(height: 20),
-                          TextFormField(
-                            key: const ValueKey('station'),
-                            controller: _station,
-                            decoration: const InputDecoration(
-                              labelText: 'Nazwa stacji',
-                            ),
-                            textCapitalization: TextCapitalization.words,
-                            textInputAction: TextInputAction.next,
-                            onTapOutside: (_) => _dismissKeyboard(),
-                            onFieldSubmitted: (_) =>
-                                FocusScope.of(context).nextFocus(),
-                          ),
-                          const SizedBox(height: 20),
-                          TextFormField(
-                            key: const ValueKey('note'),
-                            controller: _note,
-                            decoration: const InputDecoration(
-                              labelText: 'Notatka',
-                              alignLabelWithHint: true,
-                            ),
-                            minLines: 3,
-                            maxLines: 5,
-                            keyboardType: TextInputType.multiline,
-                            textCapitalization: TextCapitalization.sentences,
-                            onTapOutside: (_) => _dismissKeyboard(),
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 16),
-                    const RefuelingLocationPreview(),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: null,
-                      child: Text(
-                        _isEditing ? 'Zapisz zmiany' : 'Zapisz tankowanie',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Zapisywanie tankowań jest jeszcze niedostępne.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

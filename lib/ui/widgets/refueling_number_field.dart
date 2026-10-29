@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../forms/decimal_input_formatter.dart';
 
@@ -9,6 +8,7 @@ class RefuelingNumberField extends StatelessWidget {
     required this.label,
     required this.unit,
     this.decimal = true,
+    this.validator,
     super.key,
   });
 
@@ -16,24 +16,22 @@ class RefuelingNumberField extends StatelessWidget {
   final String label;
   final String unit;
   final bool decimal;
+  final String? Function(String?)? validator;
 
   @override
   Widget build(BuildContext context) {
     return TextFormField(
       controller: controller,
+      validator: validator,
       decoration: InputDecoration(
         labelText: label,
         suffixText: unit,
         floatingLabelBehavior: FloatingLabelBehavior.always,
+        errorMaxLines: 3,
       ),
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
       textInputAction: TextInputAction.next,
-      inputFormatters: [
-        if (decimal)
-          DecimalInputFormatter()
-        else
-          FilteringTextInputFormatter.digitsOnly,
-      ],
+      inputFormatters: decimal ? [DecimalInputFormatter()] : null,
       onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       onFieldSubmitted: (_) => FocusScope.of(context).nextFocus(),
     );

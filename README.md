@@ -5,9 +5,9 @@ Główna platforma: Android. Zachowany projekt iOS.
 
 Etap 2 (2A, 2B i 2C) został zakończony i zweryfikowany: formatowanie 25 plików
 bez zmian, analiza bez problemów, wszystkie 25 testów zakończone powodzeniem.
-Obecna wersja zawiera kompletny interfejs oraz warstwę SQLite z etapu 3A.
-Baza nie jest jeszcze podłączona do ekranów. Każda kolejna część etapu 3
-wymaga osobnego zatwierdzenia.
+Obecna wersja zapisuje tankowania lokalnie w SQLite i odczytuje je w historii,
+szczegółach oraz karcie ostatniego tankowania. Etap 3A zapisano w commicie `6fe1912`.
+Edycja i usuwanie w interfejsie czekają na zatwierdzenie etapu 3C, a obliczenia na etap 4.
 
 ## Etap 1 — konfiguracja
 
@@ -142,16 +142,81 @@ całkowity wymaganych pól liczbowych i zakresy przez `CHECK` oraz wymagane wart
 przez `NOT NULL`. Indeks `idx_refuelings_date` obejmuje datę i ID malejąco.
 Koszt całkowity nie jest przechowywany jako niezależna wartość; obliczenia to etap 4.
 
-Warstwa danych nie jest importowana przez interfejs ani uruchamiana przy starcie
-aplikacji. Nie powstają użytkowe wpisy ani przykładowa baza na urządzeniu.
-„Zapisz tankowanie” pozostaje nieaktywny, a historia i statystyki zachowują dotychczasowe
-działanie. Etap 3B nie został rozpoczęty.
+Na zakończenie 3A warstwa danych nie była jeszcze podłączona do interfejsu.
+Połączenie ekranów z bazą jest opisane poniżej w etapie 3B.
 
 Testy 3A korzystają wyłącznie z baz w pamięci i własnych katalogów tymczasowych.
 Test plikowy zamyka połączenie i tworzy nową instancję bazy dla tego samego pliku;
 potwierdza trwałość wszystkich pól oraz późniejszej edycji i usunięcia.
 Nie otwiera bazy rzeczywistej aplikacji. Komunikat o nowszej wersji bazy w logu testów
 pochodzi z celowego testu odmowy obniżenia wersji; oczekiwany wynik to `All tests passed`.
+
+## Etap 3B — zapis i odczyt tankowań
+
+- Przycisk „Zapisz tankowanie” zapisuje przez `RefuelingRepository` i zamyka
+  formularz dopiero po potwierdzeniu sukcesu przez SQLite.
+- `RefuelingInput` oddziela walidację i konwersję od kontrolek. Obsługuje przecinek
+  i kropkę, dokładne przeliczenie do ml/groszy bez `double` oraz zakres 64-bitowego
+  INTEGER. Nie zaokrągla nadmiarowych miejsc: dopuszcza do 3 dla litrów i do 2 dla ceny.
+- Wymagane pola, nieujemny całkowity przebieg, dodatnia ilość i cena oraz data/godzina
+  są sprawdzane przy zapisie. Komunikaty pojawiają się pod odpowiednimi polami,
+  a formularz przewija się do pierwszego błędu. Daty z przyszłości są odrzucane.
+- Opcjonalna stacja i notatka są przycinane na brzegach; puste teksty zapisujemy
+  jako `NULL`. Lokalizacja pozostaje nieaktywna i nie jest pobierana.
+- Podczas zapisu przycisk i kontrolki są blokowane. Nie można ponownie wysłać
+  tego samego formularza ani opuścić go w trakcie zapisu. Błąd zapisu nie zamyka
+  formularza i nie usuwa wartości; można ponowić próbę.
+- Jeden `RefuelingController` współdzieli stan ekranów. Wczytuje bazę raz przy starcie,
+  po udanym zapisie dodaje zwrócony wpis do listy i powiadamia ekrany. Przełączanie
+  zakładek i otwieranie szczegółów nie powoduje zbędnych odczytów SQLite.
+- Pulpit i historia aktualizują się od razu po zapisie. Historia zachowuje grupowanie
+  miesięcy i kolejność UTC/ID. Szczegóły pokazują wszystkie zapisane pola.
+- `RefuelingViewMapper` formatuje jednostki oraz datę/godzinę w strefie zapisanego
+  zdarzenia; nie oblicza kosztów. Dzięki temu zmiana strefy telefonu nie zmienia
+  prezentowanej godziny tankowania.
+- Podczas ładowania jest wskaźnik postępu. Błąd odczytu ma przycisk ponowienia
+  i nie jest prezentowany jako pusta baza.
+- Dla niepustego dziennika niewdrożone statystyki mają `—` i informację o późniejszej
+  dostępności. Nie pokazujemy zerowych wydatków ani komunikatów o braku tankowań.
+- „Edytuj”, „Usuń” i GPS pozostają nieaktywne. Nie dodano obliczeń, API ani kontroli
+  chronologii przebiegu z etapu 3C. Nie resetujemy ani nie zasiewamy bazy użytkownika.
+- Domyślny kontroler i baza należą do `HomeShell`, który zwalnia je przy usunięciu
+  ekranu. W testach właścicielem wstrzykniętych zasobów jest osobny harness testowy.
+
+### Testy na Androidzie
+
+`integration_test/refueling_flow_test.dart` korzysta wyłącznie z pliku
+`fueltrack_test_3b_<RUN>.db`, nigdy z `fueltrack.db`. Faza `create` przechodzi przez
+formularz, zapis, pulpit, historię i szczegóły. Faza `verify` uruchamia nowy proces,
+odczytuje zapisany wcześniej wpis i usuwa tylko plik tego konkretnego testu.
+
+Używaj `--no-uninstall`: runner Fluttera domyślnie odinstalowuje aplikację po teście,
+co usuwa jej dane. Wyłączenie tego zachowania jest niezbędne także do testu restartu.
+
+```powershell
+$testRun = Get-Date -Format yyyyMMddHHmmss
+flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=verify --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter run -d emulator-5554
+```
+
+Obie fazy przeszły na Androidzie 17. Pomiędzy nimi dodatkowo zatrzymano proces
+aplikacji poleceniem `am force-stop`. Przed pierwszym testem potwierdzono, że baza
+użytkownika jeszcze nie istniała. Pierwszą próbę testu restartu powtórzono po wykryciu
+domyślnego odinstalowania przez runner; poprawne uruchomienia używały `--no-uninstall`.
+
+### Samodzielne sprawdzenie zapisu
+
+1. Uruchom `flutter run -d emulator-5554` i wybierz „Dodaj tankowanie”.
+2. Sprawdź puste wymagane pola i błędne wartości, a następnie wpisz własne dane.
+   Litry mogą mieć do 3 miejsc po przecinku, cena do 2; przecinek i kropka działają.
+3. Naciśnij „Zapisz tankowanie”. Formularz powinien się zamknąć, a ostatni wpis
+   pojawić na pulpicie i w historii. Otwórz jego szczegóły.
+4. Zamknij aplikację i uruchom ją ponownie bez odinstalowania i bez czyszczenia
+   danych systemowych. Wpis powinien nadal być widoczny.
+5. Koszt i statystyki pozostają `—`; GPS, edycja i usuwanie są jeszcze nieaktywne.
+
+Etap 3C wymaga osobnego potwierdzenia i nie został rozpoczęty.
 
 ## Środowisko
 
@@ -176,7 +241,8 @@ SDK pozostaje poza repozytorium.
 
 Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK,
 `sqflite 2.4.5` oraz `path 1.9.1`.
-Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`.
+Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`
+oraz `integration_test` z Flutter SDK.
 `intl` jest zależnością pośrednią lokalizacji. Przechowujemy `pubspec.lock`
 w Git dla powtarzalności instalacji.
 
@@ -190,7 +256,9 @@ lib/
   models/refueling.dart        # typowany model i mapowanie pól
   data/app_database.dart       # połączenie, schemat i migracje SQLite
   data/refueling_repository.dart # pełne CRUD, bez podłączenia do ekranów
+  logic/refueling_input.dart   # walidacja i dokładna konwersja wejścia
   ui/
+    controllers/refueling_controller.dart # współdzielony stan i odczyt/zapis
     screens/home_shell.dart    # zakładki i otwieranie widoku dodawania
     screens/dashboard_screen.dart # pulpit bez tankowań
     screens/refueling_form_screen.dart # formularz dodawania i edycji
@@ -198,6 +266,7 @@ lib/
     screens/refueling_details_screen.dart # szczegóły wpisu
     screens/statistics_screen.dart # statystyki bez danych i wybór miesiąca
     view_data/refueling_view_data.dart # dane prezentacyjne wpisu
+    view_data/refueling_view_mapper.dart # model → teksty wyświetlane w ekranach
     forms/refueling_form_values.dart # początkowe wartości interfejsu
     forms/decimal_input_formatter.dart # polski separator dziesiętny
     widgets/page_heading.dart # wspólny nagłówek ekranów
@@ -219,6 +288,11 @@ test/
   models/refueling_test.dart   # model, jednostki i współrzędne
   data/app_database_test.dart  # rzeczywiste ograniczenia i wersja SQLite
   data/refueling_repository_test.dart # CRUD i trwałość pliku
+  logic/refueling_input_test.dart # przecinek, precyzja i zakres wartości
+  refueling_flow_test.dart     # pełny przepływ i błędy SQLite w interfejsie
+  support/app_test_harness.dart # izolowana baza dla testów ekranów
+integration_test/
+  refueling_flow_test.dart     # zapis i zimny restart na Androidzie
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -250,9 +324,10 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 33 pliki, poprawne |
+| Formatowanie | 40 plików, poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 58 testów przeszło |
+| `flutter test --no-pub` | 69 testów przeszło |
+| Test Android 17: create / verify | Obie fazy przeszły, osobna baza testowa |
 | `flutter build apk --debug --no-pub` | Etap 3A: APK zbudowane poprawnie |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | `flutter run -d emulator-5554 --debug --no-pub --no-resident` | Zbudowano APK, zainstalowano i uruchomiono aplikację |
