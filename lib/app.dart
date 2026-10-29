@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-import 'ui/screens/start_screen.dart';
+import 'ui/screens/home_shell.dart';
 import 'ui/theme/app_theme.dart';
 
 class FuelTrackApp extends StatelessWidget {
@@ -16,7 +16,7 @@ class FuelTrackApp extends StatelessWidget {
       supportedLocales: const [Locale('pl', 'PL')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.light,
-      home: const StartScreen(),
+      home: const HomeShell(),
     );
   }
 }
