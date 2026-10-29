@@ -5,8 +5,9 @@ Główna platforma: Android. Zachowany projekt iOS.
 
 Etap 2 (2A, 2B i 2C) został zakończony i zweryfikowany: formatowanie 25 plików
 bez zmian, analiza bez problemów, wszystkie 25 testów zakończone powodzeniem.
-Obecna wersja zawiera kompletny interfejs bez trwałego zapisu. Etap 3 wymaga
-osobnego zatwierdzenia każdej części i nie został rozpoczęty.
+Obecna wersja zawiera kompletny interfejs oraz warstwę SQLite z etapu 3A.
+Baza nie jest jeszcze podłączona do ekranów. Każda kolejna część etapu 3
+wymaga osobnego zatwierdzenia.
 
 ## Etap 1 — konfiguracja
 
@@ -85,7 +86,72 @@ na emulatorze Android 17 (API 37). Końcowa analiza i oba testy przeszły popraw
 - Zachowano pulpit, formularz, Material Design 3, kolory z motywu i trzy zakładki.
   Nie dodano bibliotek, wykresów, SQLite, GPS, API, CRUD ani obliczeń spalania.
 
-Etap 3 wymaga osobnego potwierdzenia i nie został rozpoczęty.
+## Etap 3A — model, SQLite i repozytorium
+
+- `Refueling` jest niemutowalnym modelem wszystkich pól tankowania, w tym
+  opcjonalnej stacji, notatki, adresu i współrzędnych.
+- `FuelType` przechowuje stabilne kody `petrol`, `diesel`, `lpg`, niezależne od
+  polskich etykiet i kolejności enum. Obecne kontrolki formularza pozostają bez zmian.
+- Ilość paliwa jest całkowitą liczbą mililitrów (`volumeMl`), a cena za litr
+  całkowitą liczbą groszy (`pricePerLiterGrosz`): `42501` oznacza `42,501 l`,
+  `649` oznacza `6,49 PLN/l`. Nie używamy `double` do tych pól.
+- Moment tankowania zapisujemy jako UTC z dokładnością do milisekund, razem
+  z przesunięciem strefy w minutach. Model zachowuje to przesunięcie przy odczycie.
+- `AppDatabase` otwiera na żądanie `fueltrack.db` w katalogu danych aplikacji,
+  współdzieli otwierane połączenie i obsługuje jego zamknięcie oraz ponowienie otwarcia.
+- Schemat ma wersję 1. Migracje są wykonywane kolejno przez `onCreate`/`onUpgrade`
+  w transakcji sqflite. Kolejna wersja wymaga zwiększenia `schemaVersion` i dopisania
+  następnego `case` w `_migrate`. Nie zmieniamy już wydanych migracji.
+- Nowszy schemat jest odrzucany bez kasowania danych. Błąd otwarcia nie blokuje
+  późniejszej próby otwarcia tej samej instancji `AppDatabase`.
+- `RefuelingRepository` zapewnia pełne CRUD i sortowanie
+  `refueled_at_utc_ms DESC, id DESC`, także dla wpisów z tą samą datą i przebiegiem.
+
+Kontrakt repozytorium:
+
+| Metoda | Wynik |
+| --- | --- |
+| `create(refueling)` | Zwraca nowy obiekt z nadanym ID; wejściowy obiekt ma mieć `id == null`. |
+| `getAll()` | Lista od najnowszego wpisu; pusta lista przy braku danych. |
+| `getById(id)` | Wpis albo `null`, jeśli nie istnieje. |
+| `update(refueling)` | `true` po aktualizacji, `false` dla nieistniejącego ID; nie tworzy wpisu. |
+| `delete(id)` | `true` po usunięciu, `false` dla nieistniejącego ID. |
+
+Niepoprawne ID i niepoprawne strukturalnie wartości modelu powodują `ArgumentError`.
+Błędy operacji SQLite są przekazywane do wywołującego; nie zwracamy fałszywego sukcesu.
+
+Tabela `refuelings`:
+
+| Kolumna | Typ i ograniczenia |
+| --- | --- |
+| `id` | `INTEGER PRIMARY KEY`, dodatnie ID |
+| `refueled_at_utc_ms` | `INTEGER NOT NULL`, zakres obsługiwany przez `DateTime` |
+| `utc_offset_minutes` | `INTEGER NOT NULL`, od −840 do 840 |
+| `odometer_km` | `INTEGER NOT NULL`, minimum 0 |
+| `volume_ml` | `INTEGER NOT NULL`, większe od 0 |
+| `price_per_liter_grosz` | `INTEGER NOT NULL`, większe od 0 |
+| `fuel_type` | `TEXT NOT NULL`, wyłącznie `petrol`, `diesel`, `lpg` |
+| `full_tank` | `INTEGER NOT NULL`, wyłącznie 0 lub 1 |
+| `station_name`, `note`, `location_address` | Opcjonalne `TEXT` |
+| `latitude` | Opcjonalne `REAL`, od −90 do 90 |
+| `longitude` | Opcjonalne `REAL`, od −180 do 180 |
+
+Współrzędne muszą być obie ustawione albo obie `NULL`. Adres jest niezależny
+od współrzędnych. Model odrzuca także `NaN` i nieskończoności. SQL sprawdza typ
+całkowity wymaganych pól liczbowych i zakresy przez `CHECK` oraz wymagane wartości
+przez `NOT NULL`. Indeks `idx_refuelings_date` obejmuje datę i ID malejąco.
+Koszt całkowity nie jest przechowywany jako niezależna wartość; obliczenia to etap 4.
+
+Warstwa danych nie jest importowana przez interfejs ani uruchamiana przy starcie
+aplikacji. Nie powstają użytkowe wpisy ani przykładowa baza na urządzeniu.
+„Zapisz tankowanie” pozostaje nieaktywny, a historia i statystyki zachowują dotychczasowe
+działanie. Etap 3B nie został rozpoczęty.
+
+Testy 3A korzystają wyłącznie z baz w pamięci i własnych katalogów tymczasowych.
+Test plikowy zamyka połączenie i tworzy nową instancję bazy dla tego samego pliku;
+potwierdza trwałość wszystkich pól oraz późniejszej edycji i usunięcia.
+Nie otwiera bazy rzeczywistej aplikacji. Komunikat o nowszej wersji bazy w logu testów
+pochodzi z celowego testu odmowy obniżenia wersji; oczekiwany wynik to `All tests passed`.
 
 ## Środowisko
 
@@ -108,8 +174,9 @@ Flutter zainstalowano z oficjalnej gałęzi stable w
 Otwórz nowy terminal, aby odczytać zmianę; edytor może wymagać restartu.
 SDK pozostaje poza repozytorium.
 
-Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK.
-Zależności programistyczne: `flutter_test`, `flutter_lints`.
+Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK,
+`sqflite 2.4.5` oraz `path 1.9.1`.
+Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`.
 `intl` jest zależnością pośrednią lokalizacji. Przechowujemy `pubspec.lock`
 w Git dla powtarzalności instalacji.
 
@@ -119,6 +186,10 @@ w Git dla powtarzalności instalacji.
 lib/
   main.dart                    # punkt wejścia
   app.dart                     # konfiguracja aplikacji i języka
+  models/fuel_type.dart        # stabilne identyfikatory paliw
+  models/refueling.dart        # typowany model i mapowanie pól
+  data/app_database.dart       # połączenie, schemat i migracje SQLite
+  data/refueling_repository.dart # pełne CRUD, bez podłączenia do ekranów
   ui/
     screens/home_shell.dart    # zakładki i otwieranie widoku dodawania
     screens/dashboard_screen.dart # pulpit bez tankowań
@@ -144,6 +215,10 @@ test/
   decimal_input_formatter_test.dart # separator dziesiętny
   history_statistics_test.dart # historia, szczegóły, statystyki i nawigacja
   fixtures/refueling_entries.dart # wpisy wyłącznie do testów
+  fixtures/refueling_records.dart # modele wyłącznie do testów SQLite
+  models/refueling_test.dart   # model, jednostki i współrzędne
+  data/app_database_test.dart  # rzeczywiste ograniczenia i wersja SQLite
+  data/refueling_repository_test.dart # CRUD i trwałość pliku
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -175,9 +250,10 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 25 plików, poprawne |
+| Formatowanie | 33 pliki, poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 25 testów przeszło |
+| `flutter test --no-pub` | 58 testów przeszło |
+| `flutter build apk --debug --no-pub` | Etap 3A: APK zbudowane poprawnie |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | `flutter run -d emulator-5554 --debug --no-pub --no-resident` | Zbudowano APK, zainstalowano i uruchomiono aplikację |
 
@@ -198,6 +274,21 @@ z historii i zmianę miesiąca. Listę i szczegóły oceniono dodatkowo na podgl
 wyrenderowanych w środowisku testowym, bez wprowadzania wpisów do aplikacji.
 APK znajduje się w `build/app/outputs/flutter-apk/app-debug.apk` i jest pomijane
 przez Git. Projekt iOS nie był uruchamiany ani budowany na Windows.
+
+Weryfikacja etapu 3A obejmuje 33 dodatkowe testy modelu, CRUD, ograniczeń SQLite,
+zakresów i pary współrzędnych, wspólnego otwierania i zamykania połączenia,
+odmowy obniżenia wersji schematu oraz trwałości danych po ponownym otwarciu pliku.
+Warstwa interfejsu pozostała bez zmian; dotychczasowe 25 testów nadal przechodzi.
+Pierwsze budowanie po dodaniu wtyczki SQLite zatrzymało się przez stan starego
+demona Gradle, który nie widział istniejącego katalogu wtyczki. Po zatrzymaniu go
+poleceniem `android\gradlew.bat --stop` standardowe budowanie APK przeszło poprawnie.
+Nie wymagało to zmian konfiguracji Androida ani kodu interfejsu.
+
+Samodzielne sprawdzenie samego etapu 3A:
+
+```powershell
+flutter test test/models test/data
+```
 
 ## Konfiguracja Androida na nowym komputerze
 
