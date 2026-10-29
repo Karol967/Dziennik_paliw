@@ -84,6 +84,10 @@ class RefuelingInput {
     required String station,
     required String note,
     Refueling? original,
+    bool replaceLocation = false,
+    double? latitude,
+    double? longitude,
+    String? locationAddress,
   }) {
     final error = dateError(
       dateTime,
@@ -102,9 +106,11 @@ class RefuelingInput {
       fullTank: fullTank,
       stationName: station.trim().isEmpty ? null : station.trim(),
       note: note.trim().isEmpty ? null : note.trim(),
-      locationAddress: original?.locationAddress,
-      latitude: original?.latitude,
-      longitude: original?.longitude,
+      locationAddress: replaceLocation
+          ? locationAddress
+          : original?.locationAddress,
+      latitude: replaceLocation ? latitude : original?.latitude,
+      longitude: replaceLocation ? longitude : original?.longitude,
     );
   }
 }

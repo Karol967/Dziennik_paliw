@@ -29,7 +29,7 @@ Future<void> pumpForm(
 
 void main() {
   testWidgets(
-    'Nowy formularz ma bieżącą datę i godzinę oraz nieaktywne zapis i GPS',
+    'Nowy formularz ma bieżącą datę i godzinę, podgląd zapisu i opcjonalny GPS',
     (tester) async {
       final before = DateTime.now();
       await pumpForm(tester);
@@ -83,7 +83,7 @@ void main() {
               find.widgetWithText(OutlinedButton, 'Pobierz lokalizację'),
             )
             .onPressed,
-        isNull,
+        isNotNull,
       );
       expect(find.text('— zł'), findsOneWidget);
     },

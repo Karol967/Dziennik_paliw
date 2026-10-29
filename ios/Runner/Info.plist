@@ -66,5 +66,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>FuelTrack pobiera lokalizację tylko po naciśnięciu przycisku, aby opcjonalnie przypisać współrzędne do tankowania.</string>
 </dict>
 </plist>

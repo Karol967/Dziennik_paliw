@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
@@ -6,6 +8,9 @@ import '../../logic/fuel_statistics.dart';
 import '../../logic/refueling_validation.dart';
 import '../../models/fuel_type.dart';
 import '../../models/refueling.dart';
+import '../../services/location_service.dart';
+import '../controllers/location_controller.dart';
+import '../widgets/refueling_location_section.dart';
 
 import '../forms/refueling_form_values.dart';
 import '../widgets/form_picker_button.dart';
@@ -18,18 +23,21 @@ class RefuelingFormScreen extends StatefulWidget {
     this.initialValues,
     this.initialEntry,
     this.onSave,
+    this.locationService,
     super.key,
   });
 
   final RefuelingFormValues? initialValues;
   final Refueling? initialEntry;
   final Future<void> Function(Refueling)? onSave;
+  final LocationService? locationService;
 
   @override
   State<RefuelingFormScreen> createState() => _RefuelingFormScreenState();
 }
 
-class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
+class _RefuelingFormScreenState extends State<RefuelingFormScreen>
+    with WidgetsBindingObserver {
   late DateTime _dateTime;
   late FuelOption _fuel;
   late bool _fullTank;
@@ -43,13 +51,14 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
   bool _saving = false;
   String? _saveError;
   String? _odometerError;
-  late final List<Object> _baseline;
+  late final List<Object?> _baseline;
+  late final LocationController _location;
   bool _allowPop = false;
   bool _confirmingLeave = false;
 
   bool get _isEditing =>
       widget.initialEntry != null || widget.initialValues != null;
-  List<Object> get _snapshot => [
+  List<Object?> get _snapshot => [
     _dateTime,
     _fuel,
     _fullTank,
@@ -58,6 +67,9 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     _price.text,
     _station.text,
     _note.text,
+    _location.fix?.latitude,
+    _location.fix?.longitude,
+    _location.address,
   ];
   bool get _dirty => !listEquals(_baseline, _snapshot);
 
@@ -90,6 +102,13 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     );
     _station = TextEditingController(text: values.station);
     _note = TextEditingController(text: values.note);
+    _location = LocationController(
+      widget.locationService ?? GeolocatorLocationService(),
+      latitude: widget.initialEntry?.latitude,
+      longitude: widget.initialEntry?.longitude,
+      address: widget.initialEntry?.locationAddress,
+    )..addListener(_onLocationChanged);
+    WidgetsBinding.instance.addObserver(this);
     _baseline = _snapshot;
     _odometer.addListener(_clearOdometerError);
   }
@@ -98,39 +117,61 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     if (_odometerError != null) setState(() => _odometerError = null);
   }
 
+  void _onLocationChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // inactive występuje także przy systemowym pytaniu o uprawnienie.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_location.cancel());
+    }
+  }
+
   Future<void> _requestLeave() async {
     if (_saving || _confirmingLeave) return;
-    if (_dirty) {
-      _confirmingLeave = true;
-      final discard = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          scrollable: true,
-          title: const Text('Niezapisane zmiany'),
-          content: const Text('Czy odrzucić wprowadzone zmiany?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Kontynuuj edycję'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Odrzuć zmiany'),
-            ),
-          ],
-        ),
-      );
+    _confirmingLeave = true;
+    try {
+      await _location.cancel(showMessage: false);
+      if (!mounted || _saving) return;
+      if (_dirty) {
+        final discard = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            title: const Text('Niezapisane zmiany'),
+            content: const Text('Czy odrzucić wprowadzone zmiany?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Kontynuuj edycję'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Odrzuć zmiany'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || discard != true) return;
+      }
+      if (mounted) {
+        setState(() => _allowPop = true);
+        Navigator.of(context).pop();
+      }
+    } finally {
       _confirmingLeave = false;
-      if (!mounted || discard != true) return;
-    }
-    if (mounted) {
-      setState(() => _allowPop = true);
-      Navigator.of(context).pop();
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _location.removeListener(_onLocationChanged);
+    _location.dispose();
     for (final controller in [_odometer, _liters, _price, _station, _note]) {
       controller.dispose();
     }
@@ -162,6 +203,8 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     _dismissKeyboard();
     setState(() => _saving = true);
     try {
+      await _location.cancel(showMessage: false);
+      if (!mounted) return;
       final entry = RefuelingInput.parse(
         dateTime: _dateTime,
         odometer: _odometer.text,
@@ -176,6 +219,10 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
         station: _station.text,
         note: _note.text,
         original: widget.initialEntry,
+        replaceLocation: true,
+        latitude: _location.fix?.latitude,
+        longitude: _location.fix?.longitude,
+        locationAddress: _location.address,
       );
       await widget.onSave!(entry);
       if (mounted) {
@@ -496,11 +543,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        RefuelingLocationPreview(
-                          address: widget.initialEntry?.locationAddress,
-                          latitude: widget.initialEntry?.latitude,
-                          longitude: widget.initialEntry?.longitude,
-                        ),
+                        RefuelingLocationSection(controller: _location),
                         const SizedBox(height: 24),
                         if (_saveError != null)
                           Padding(

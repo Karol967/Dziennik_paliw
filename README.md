@@ -11,7 +11,9 @@ a etap 3B w `2c44531` (69 testów przed commitem). Etap 3C dodaje edycję, usuwa
 i walidację chronologii; zamknięto go commitem `1f04d5e` po przejściu 89 testów.
 Etap 4A zawiera logikę kosztów i statystyk i jest zapisany w commicie `83f3e09`.
 Etap 4B podłącza rzeczywiste wyniki do formularza, pulpitu, historii, szczegółów
-i statystyk. Obecny układ oraz turkusowy motyw aplikacji są zachowane.
+i statystyk; zamknięto go commitem `6c13858` po przejściu 144 testów.
+Etap 5A dodaje opcjonalną lokalizację na żądanie, zapisywaną z tankowaniem.
+Obecny układ oraz turkusowy motyw aplikacji są zachowane.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
 ## Etap 1 — konfiguracja
@@ -486,7 +488,116 @@ są usuwane po końcowej fazie odpowiedniego scenariusza.
    pulpit nie pokazuje wspólnego spalania dla nieporównywalnych rodzajów paliwa.
 
 Nie odinstalowuj aplikacji ani nie czyść jej danych podczas sprawdzania trwałości.
-Etap 5 (GPS i API) nie został rozpoczęty i wymaga osobnego potwierdzenia.
+Etap 5A opisano poniżej. Etap 5B wymaga osobnego potwierdzenia.
+
+## Etap 5A — lokalizacja na żądanie
+
+- Jedyną nową bezpośrednią zależnością jest `geolocator 14.1.2`.
+  `GeolocatorLocationService` sprawdza usługi i uprawnienia dopiero po naciśnięciu
+  „Pobierz lokalizację”. Nie wykonuje pomiarów przy otwieraniu ani edycji formularza.
+- Odczyt oczekuje maksymalnie 20 sekund po sprawdzeniu uprawnień. Czas na odpowiedź
+  użytkownika w systemowym oknie uprawnienia nie jest częścią tego limitu.
+  Pierwsza pozycja kończy pomiar. Anulowanie, wyjście z formularza, zapis i przejście
+  aplikacji do tła również kończą subskrypcję; spóźnione wyniki są ignorowane.
+  Nie ma ciągłego śledzenia ani automatycznego wznowienia po powrocie.
+- Serwis używa krótkiej, anulowalnej subskrypcji oficjalnego interfejsu wtyczki
+  zamiast nieanulowalnego Future pojedynczego odczytu. Android używa systemowego
+  `LocationManager` (`forceLocationManager: true`). Pozwala to również uniknąć
+  blokującego okna konfiguracji Google Play Services zaobserwowanego na emulatorze.
+- Android deklaruje tylko lokalizację przybliżoną i dokładną. Nie dodano uprawnień
+  lokalizacji w tle ani usługi pierwszoplanowej z powiadomieniem. Użytkownik może
+  wybrać lokalizację przybliżoną. Obsługiwane są odmowa, trwała odmowa, wyłączone
+  usługi, limit czasu, stara pozycja i błąd odczytu, z polskimi komunikatami.
+  Odpowiednie przyciski otwierają ustawienia aplikacji lub usług lokalizacji.
+  Funkcje sprzętowe lokalizacji, GPS i lokalizacji sieciowej są jawnie opcjonalne
+  (`uses-feature required="false"`), zgodnie z
+  [dokumentacją manifestu Androida](https://developer.android.com/guide/topics/manifest/uses-feature-element).
+- Formularz pokazuje współrzędne i szacowaną dokładność w metrach. Pomiar
+  przybliżony, o nieznanej dokładności albo dokładności gorszej niż 100 m wymaga
+  „Użyj tego pomiaru”. To próg ostrzegawczy aplikacji, nie gwarancja wskazania stacji.
+  Pozycje starsze niż dwie minuty lub z datą ponad 30 sekund w przyszłości są odrzucane.
+- Nowy pomiar nie zastępuje poprzednich współrzędnych po błędzie ani bez potwierdzenia
+  słabej jakości. „Usuń lokalizację” usuwa ją z formularza; baza zmienia się dopiero
+  po zapisaniu. Anulowanie edycji zachowuje zapisane dane.
+- Można zapisać tankowanie bez GPS, także po odmowie lub w trakcie oczekiwania.
+  Zapis w trakcie pomiaru anuluje go i używa dotychczas wybranych współrzędnych.
+  Wielokrotne żądania są blokowane. Obsługa GPS jest wydzielona do serwisu,
+  kontrolera `ChangeNotifier` i sekcji formularza; testy wstrzykują atrapę serwisu.
+- Zapis korzysta z istniejących `latitude`/`longitude`; schemat SQLite nadal ma
+  wersję 1. Dokładność i czas pomiaru są metadanymi bieżącego formularza, nie nowymi
+  kolumnami. Po ponownym otwarciu wpisu dokładność jest oznaczona jako nieznana.
+  Stary adres jest zachowywany przy zwykłej edycji, a usuwany po przyjęciu nowego
+  pomiaru, aby nie opisywał innych współrzędnych.
+- iOS otrzymał polski opis `NSLocationWhenInUseUsageDescription`; ustawienia
+  Apple jawnie wyłączają pomiary w tle. Budowanie i weryfikacja iOS wymagają Maca.
+  Nie dodano map, geokodowania, żądań adresu z internetu ani etapu 5B.
+
+### Samodzielne sprawdzenie GPS na emulatorze
+
+Do symulowanych pozycji najlepiej użyć osobnej aplikacji **FuelTrack Test**,
+aby nie dodawać testowych tankowań do własnego dziennika:
+
+```powershell
+flutter run --flavor integration -d emulator-5554
+```
+
+1. W formularzu przewiń do „Lokalizacja stacji”. Bez naciśnięcia przycisku aplikacja
+   nie powinna pytać o uprawnienie. Możesz normalnie zapisać wpis bez GPS.
+2. W emulatorze otwórz **Extended controls → Location**, ustaw pozycję i wybierz
+   **Send**. Alternatywnie wyślij punkt przez ADB (najpierw długość, potem szerokość):
+
+   ```powershell
+   adb -s emulator-5554 emu geo fix 21.0122 52.2297
+   ```
+
+3. Naciśnij „Pobierz lokalizację”, zaakceptuj uprawnienie **While using the app**
+   lub **Only this time**. Jeśli pomiar czeka, wyślij punkt ponownie. Oczekuj okolic
+   `52,229700`, `21,012200` oraz informacji o dokładności. Słaby/przybliżony pomiar
+   zatwierdź osobnym przyciskiem. Zapisz tankowanie i otwórz szczegóły z historii.
+4. Zamknij i ponownie uruchom aplikację. Współrzędne mają pozostać zapisane.
+   Edycja notatki bez nowego pomiaru ma je zachować. Sprawdź ponowny pomiar,
+   „Usuń lokalizację”, zapis oraz odrzucenie niezapisanej zmiany.
+5. W ustawieniach uprawnień **FuelTrack Test** odmów dostępu, potem ponów żądanie
+   w aplikacji. Przy trwałej odmowie powinien pojawić się przycisk ustawień aplikacji.
+   Wybór **Approximate** powinien wymagać potwierdzenia pomiaru. Zmianę precyzji
+   wykonuj po zapisaniu formularza: Android może wtedy zakończyć proces aplikacji.
+6. Wyłącz systemową lokalizację, naciśnij przycisk pobierania i sprawdź komunikat
+   oraz „Ustawienia lokalizacji”. Włącz usługi, wróć i ponów pomiar. Sprawdź też
+   anulowanie pomiaru i wyjście z formularza. Po próbie przywróć usługi lokalizacji.
+
+Nie odinstalowuj ani nie czyść danych zwykłej aplikacji **FuelTrack**.
+Wariant `integration` ma inny identyfikator pakietu i własny katalog danych.
+
+### Automatyczne testy GPS
+
+`test/services/location_service_test.dart` sprawdza serwis i kontroler z atrapami,
+a `test/location_form_test.dart` formularz, zapis do rzeczywistego SQLite FFI,
+historię, szczegóły, błędy, zachowanie poprzedniej pozycji, anulowanie, cykl życia,
+blokadę ponowień i układ z dużą czcionką. Nie wymagają GPS, sieci ani emulatora.
+
+`integration_test/location_flow_test.dart` używa prawdziwej wtyczki i SQLite na
+Androidzie. Wymaga `--flavor integration --no-uninstall` oraz liczbowego
+`FUELTRACK_TEST_RUN` (10–20 cyfr). Przykład fazy tworzenia:
+
+```powershell
+flutter test integration_test/location_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_GPS_CASE=create --dart-define=FUELTRACK_TEST_RUN=1793302057202
+```
+
+Scenariusze `create` i `verify` używają tego samego identyfikatora uruchomienia:
+pierwszy zapisuje pozycję i edytuje notatkę, drugi w nowym procesie sprawdza trwałość,
+także bez aktualnych uprawnień. Pozostałe scenariusze to `denied`, `forever`,
+`disabled` i `approximate`. Uprawnienia i usługi trzeba odpowiednio ustawić przed
+testem; `denied` wymaga odmowy w systemowym oknie, a `disabled` ponownego włączenia
+usług po znaczniku `FUELTRACK_GPS_WAIT_ENABLE`. Dla pomiarów należy wysyłać punkt
+emulatora w trakcie oczekiwania. Testy nie zmieniają uprawnień samodzielnie.
+
+Pliki mają nazwy `fueltrack_test_5a_<RUN>_<CASE>.db`; po końcowej fazie test usuwa
+tylko swój plik. `create` celowo zostawia go do `verify`. Test odmawia pracy w
+pakiecie produkcyjnym, a Gradle blokuje kompilację testu z niewłaściwym wariantem.
+
+Dokumentacja: [geolocator](https://pub.dev/packages/geolocator),
+[uprawnienia Androida](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime),
+[symulowanie lokalizacji](https://developer.android.com/develop/sensors-and-location/location/testing).
 
 ## Środowisko
 
@@ -510,7 +621,7 @@ Otwórz nowy terminal, aby odczytać zmianę; edytor może wymagać restartu.
 SDK pozostaje poza repozytorium.
 
 Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK,
-`sqflite 2.4.5` oraz `path 1.9.1`.
+`sqflite 2.4.5`, `path 1.9.1` oraz `geolocator 14.1.2`.
 Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`
 oraz `integration_test` z Flutter SDK.
 `intl` jest zależnością pośrednią lokalizacji. Przechowujemy `pubspec.lock`
@@ -530,8 +641,10 @@ lib/
   logic/refueling_validation.dart # chronologia przebiegu i błędy domenowe
   logic/exact_ratio.dart       # dokładne ułamki i zaokrąglanie połowy w górę
   logic/fuel_statistics.dart   # koszty, ceny ważone i odcinki między pełnymi
+  services/location_service.dart # jednorazowa, anulowalna lokalizacja i uprawnienia
   ui/
     controllers/refueling_controller.dart # współdzielony stan CRUD
+    controllers/location_controller.dart # stan pomiaru i opcjonalna pozycja formularza
     screens/home_shell.dart    # zakładki i otwieranie widoku dodawania
     screens/dashboard_screen.dart # pulpit i ostatni zapisany wpis
     screens/refueling_form_screen.dart # formularz dodawania i edycji
@@ -550,11 +663,14 @@ lib/
     widgets/refueling_form_section.dart # sekcje i układ pól
     widgets/refueling_number_field.dart # pole numeryczne
     widgets/form_picker_button.dart # wybór daty lub godziny
-    widgets/refueling_form_previews.dart # koszt i nieaktywna lokalizacja
+    widgets/refueling_form_previews.dart # podgląd kosztu
+    widgets/refueling_location_section.dart # współrzędne, dokładność i działania GPS
     theme/app_theme.dart       # motyw Material Design 3
 test/
   app_test.dart                # testy interfejsu
   refueling_form_test.dart     # kontrolki i tryb edycji formularza
+  location_form_test.dart      # GPS, formularz, zapis SQLite i historia z atrapą GPS
+  services/location_service_test.dart # uprawnienia, anulowanie, błędy i jakość pomiaru
   decimal_input_formatter_test.dart # separator dziesiętny
   history_statistics_test.dart # historia, szczegóły, statystyki i nawigacja
   fixtures/refueling_entries.dart # wpisy wyłącznie do testów
@@ -569,10 +685,12 @@ test/
   refueling_crud_flow_test.dart # edycja, usuwanie, potwierdzenia i błędy
   statistics_integration_test.dart # wyniki, formularz, miesiące/paliwa i CRUD na testowym SQLite
   support/app_test_harness.dart # izolowana baza dla testów ekranów
+  support/fake_location_service.dart # kontrolowana atrapa serwisu GPS
 integration_test/
   refueling_flow_test.dart     # zapis i zimny restart na Androidzie
   refueling_crud_test.dart     # pełny CRUD i dwa zimne restarty w osobnym pakiecie
   statistics_flow_test.dart    # statystyki i pełny przepływ w osobnym pakiecie
+  location_flow_test.dart      # rzeczywiste GPS, uprawnienia i restart w osobnym pakiecie
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -604,16 +722,16 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 50 plików, poprawne |
+| Formatowanie | 57 plików, bez zmian w końcowym sprawdzeniu |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 144 testy przeszły, w tym 39 testów logiki 4A i 16 nowych testów integracji 4B |
-| Test statystyk Android 17: create / verify / deleted | Wszystkie trzy fazy 4B przeszły w osobnym pakiecie i bazie |
-| Regresja Android 17: etapy 3B i 3C | Ponownie przeszły wszystkie pięć faz zapisu, CRUD i zimnych restartów |
-| `flutter build apk --debug --no-pub` | Etap 4B: zwykłe APK `production` zbudowane poprawnie |
+| `flutter test --no-pub` | 183 testy przeszły: dotychczasowe 144 oraz 24 testy serwisu/kontrolera i 15 testów formularza GPS |
+| GPS Android 17 | Przeszły create / verify / denied / forever / disabled / approximate w osobnym pakiecie i bazach |
+| Regresja Android 17: etapy 3B, 3C i 4B | Ponownie przeszło osiem faz zapisu, CRUD, statystyk i zimnych restartów |
+| `flutter build apk --debug --no-pub` | Etap 5A: zwykłe APK `production` zbudowane poprawnie, sprawdzone uprawnienia i opcjonalne funkcje sprzętowe |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
 | Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
-| Uruchomienie etapu 4B | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
+| Uruchomienie etapu 5A | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
 
 Testy widgetów działają na komputerze; dodatkowo wykonano powyższą próbę na Androidzie.
 Testy etapu 2A obejmują pusty pulpit, polską lokalizację, przełączanie zakładek,
