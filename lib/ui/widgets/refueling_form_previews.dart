@@ -50,11 +50,21 @@ class RefuelingCostPreview extends StatelessWidget {
 }
 
 class RefuelingLocationPreview extends StatelessWidget {
-  const RefuelingLocationPreview({super.key});
+  const RefuelingLocationPreview({
+    this.address,
+    this.latitude,
+    this.longitude,
+    super.key,
+  });
+
+  final String? address;
+  final double? latitude;
+  final double? longitude;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final saved = address?.isNotEmpty == true || latitude != null;
 
     return RefuelingFormSection(
       title: 'Lokalizacja stacji',
@@ -62,10 +72,20 @@ class RefuelingLocationPreview extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Nie dodano lokalizacji', style: theme.textTheme.bodyLarge),
+          Text(
+            saved ? 'Zapisana lokalizacja' : 'Nie dodano lokalizacji',
+            style: theme.textTheme.bodyLarge,
+          ),
+          if (address?.isNotEmpty == true) Text(address!),
+          if (latitude != null && longitude != null)
+            Text(
+              '${latitude.toString().replaceAll('.', ',')}, ${longitude.toString().replaceAll('.', ',')}',
+            ),
           const SizedBox(height: 8),
           Text(
-            'Pobieranie adresu i współrzędnych GPS będzie dostępne wkrótce.',
+            saved
+                ? 'Zapisana lokalizacja zostanie zachowana. Pobieranie GPS będzie dostępne wkrótce.'
+                : 'Pobieranie adresu i współrzędnych GPS będzie dostępne wkrótce.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

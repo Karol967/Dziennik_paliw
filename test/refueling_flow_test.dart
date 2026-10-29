@@ -21,6 +21,8 @@ class ControlledRepository extends RefuelingRepository {
   bool failWrites = false;
   int reads = 0;
   int writes = 0;
+  int updates = 0;
+  int deletes = 0;
   Completer<void>? writeGate;
 
   @override
@@ -37,6 +39,22 @@ class ControlledRepository extends RefuelingRepository {
     if (failWrites) throw StateError('Test błędu zapisu');
     return super.create(entry);
   }
+
+  @override
+  Future<bool> update(Refueling entry) async {
+    updates++;
+    if (writeGate != null) await writeGate!.future;
+    if (failWrites) throw StateError('Test błędu aktualizacji');
+    return super.update(entry);
+  }
+
+  @override
+  Future<bool> delete(int id) async {
+    deletes++;
+    if (writeGate != null) await writeGate!.future;
+    if (failWrites) throw StateError('Test błędu usunięcia');
+    return super.delete(id);
+  }
 }
 
 class TrackingController extends RefuelingController {
@@ -44,6 +62,10 @@ class TrackingController extends RefuelingController {
   Future<void>? pendingSave;
   @override
   Future<void> add(Refueling entry) => pendingSave = super.add(entry);
+  @override
+  Future<void> update(Refueling entry) => pendingSave = super.update(entry);
+  @override
+  Future<void> delete(int id) => pendingSave = super.delete(id);
 }
 
 class Scenario {
@@ -162,7 +184,7 @@ void main() {
         tester
             .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, action))
             .onPressed,
-        isNull,
+        isNotNull,
       );
     }
     await tester.tap(find.byTooltip('Wstecz'));

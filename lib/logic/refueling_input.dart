@@ -46,11 +46,29 @@ class RefuelingInput {
     }
   }
 
-  static String? dateError(DateTime dateTime, {DateTime? now}) {
-    if (dateTime.isAfter(now ?? DateTime.now())) {
+  static DateTime asUtc(DateTime calendar, int? offsetMinutes) =>
+      offsetMinutes == null
+      ? calendar.toUtc()
+      : DateTime.utc(
+          calendar.year,
+          calendar.month,
+          calendar.day,
+          calendar.hour,
+          calendar.minute,
+          calendar.second,
+          calendar.millisecond,
+          calendar.microsecond,
+        ).subtract(Duration(minutes: offsetMinutes));
+
+  static String? dateError(
+    DateTime dateTime, {
+    DateTime? now,
+    int? offsetMinutes,
+  }) {
+    if (asUtc(dateTime, offsetMinutes).isAfter(now ?? DateTime.now())) {
       return 'Data i godzina nie mogą być z przyszłości.';
     }
-    if (dateTime.timeZoneOffset.inMinutes.abs() > 840) {
+    if ((offsetMinutes ?? dateTime.timeZoneOffset.inMinutes).abs() > 840) {
       return 'Nieprawidłowa strefa czasowa.';
     }
     return null;
@@ -65,12 +83,18 @@ class RefuelingInput {
     required bool fullTank,
     required String station,
     required String note,
+    Refueling? original,
   }) {
-    final error = dateError(dateTime);
+    final error = dateError(
+      dateTime,
+      offsetMinutes: original?.utcOffsetMinutes,
+    );
     if (error != null) throw FormatException(error);
     return Refueling(
-      refueledAtUtc: dateTime.toUtc(),
-      utcOffsetMinutes: dateTime.timeZoneOffset.inMinutes,
+      id: original?.id,
+      refueledAtUtc: asUtc(dateTime, original?.utcOffsetMinutes),
+      utcOffsetMinutes:
+          original?.utcOffsetMinutes ?? dateTime.timeZoneOffset.inMinutes,
       odometerKm: parseOdometer(odometer),
       volumeMl: parseLiters(liters),
       pricePerLiterGrosz: parsePrice(price),
@@ -78,6 +102,9 @@ class RefuelingInput {
       fullTank: fullTank,
       stationName: station.trim().isEmpty ? null : station.trim(),
       note: note.trim().isEmpty ? null : note.trim(),
+      locationAddress: original?.locationAddress,
+      latitude: original?.latitude,
+      longitude: original?.longitude,
     );
   }
 }

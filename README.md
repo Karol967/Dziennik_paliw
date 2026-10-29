@@ -6,8 +6,10 @@ Główna platforma: Android. Zachowany projekt iOS.
 Etap 2 (2A, 2B i 2C) został zakończony i zweryfikowany: formatowanie 25 plików
 bez zmian, analiza bez problemów, wszystkie 25 testów zakończone powodzeniem.
 Obecna wersja zapisuje tankowania lokalnie w SQLite i odczytuje je w historii,
-szczegółach oraz karcie ostatniego tankowania. Etap 3A zapisano w commicie `6fe1912`.
-Edycja i usuwanie w interfejsie czekają na zatwierdzenie etapu 3C, a obliczenia na etap 4.
+szczegółach oraz karcie ostatniego tankowania. Etap 3A zapisano w commicie `6fe1912`,
+a etap 3B w `2c44531` (69 testów przed commitem). Etap 3C dodaje edycję, usuwanie
+i walidację chronologii. Obliczenia nadal czekają na zatwierdzenie etapu 4.
+Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
 ## Etap 1 — konfiguracja
 
@@ -195,8 +197,8 @@ co usuwa jej dane. Wyłączenie tego zachowania jest niezbędne także do testu 
 
 ```powershell
 $testRun = Get-Date -Format yyyyMMddHHmmss
-flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=$testRun
-flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=verify --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/refueling_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=verify --dart-define=FUELTRACK_TEST_RUN=$testRun
 flutter run -d emulator-5554
 ```
 
@@ -216,7 +218,82 @@ domyślnego odinstalowania przez runner; poprawne uruchomienia używały `--no-u
    danych systemowych. Wpis powinien nadal być widoczny.
 5. Koszt i statystyki pozostają `—`; GPS, edycja i usuwanie są jeszcze nieaktywne.
 
-Etap 3C wymaga osobnego potwierdzenia i nie został rozpoczęty.
+## Etap 3C — edycja, usuwanie i chronologia
+
+- „Edytuj” otwiera ten sam formularz z zapisanymi wartościami i przyciskiem
+  „Zapisz zmiany”. `update` zachowuje ID i aktualizuje istniejący rekord.
+- ID, adres, współrzędne i przesunięcie strefy są zachowane. Formularz pokazuje
+  istniejącą lokalizację, ale nie pobiera ani nie zmienia GPS. Bez zmiany daty
+  i godziny zachowuje także pierwotne sekundy i milisekundy. Przy zmianie daty
+  lub godziny używa zapisanego przesunięcia strefy wpisu.
+- Strzałka Wstecz i systemowy powrót ostrzegają o niezapisanych zmianach zarówno
+  przy dodawaniu, jak i edycji. Można kontynuować edycję albo odrzucić zmiany.
+  Formularz bez zmian zamyka się bez ostrzeżenia.
+- „Usuń” wymaga potwierdzenia z datą, godziną, stacją/paliwem, litrami i przebiegiem.
+  Anulowanie nie zmienia danych. Po sukcesie szczegóły się zamykają. Usunięcie
+  ostatniego wpisu przywraca stan pusty; usunięcie najnowszego pokazuje poprzedni
+  wpis na pulpicie.
+- Błąd bazy zachowuje formularz lub szczegóły i umożliwia ponowienie. Brak rekordu
+  ma osobny komunikat i usuwa nieaktualny wpis z pamięci; nie tworzy nowego rekordu.
+- Wspólna blokada kontrolera i blokady ekranów chronią przed powtórnym zapisem
+  lub usunięciem. Podczas operacji nie można opuścić danego ekranu.
+- `RefuelingValidation` porównuje przebieg według momentów UTC, niezależnie od
+  kolejności dodania. Wpis historyczny musi pasować do wcześniejszych i późniejszych
+  tankowań. Edytowany wpis jest wyłączony z porównań. Równe przebiegi są dozwolone.
+  Przy identycznej dacie i godzinie nie narzucamy kolejności na podstawie ID.
+- Błąd chronologii jest pod polem przebiegu. Podstawowa walidacja liczb i daty
+  pozostaje aktywna; model i SQLite nadal sprawdzają zakresy i parę współrzędnych.
+- Szczegóły obserwują aktualny wpis w kontrolerze, więc po edycji nie pokazują
+  starej kopii. Aktualizacje pamięci następują po potwierdzeniu operacji przez bazę.
+  CRUD nie wymaga ponownego odczytywania całej listy po każdej zmianie.
+- Nie zmieniono schematu bazy ani nie dodano zależności. GPS, API, statystyki,
+  koszt tankowania i spalanie pozostają poza zakresem.
+
+### Izolowane testy Androida
+
+Wariant `production` zachowuje identyfikator `pl.edu.fueltrack.fueltrack`, a wariant
+`integration` ma `pl.edu.fueltrack.fueltrack.integration` i nazwę **FuelTrack Test**.
+Android przydziela mu oddzielny katalog danych. Dodatkowo testy używają osobnych
+plików `fueltrack_test_3c_<RUN>.db` i odmawiają pracy poza wariantem `integration`.
+Gradle blokuje budowanie celu z `integration_test/` jako `production`, zanim
+Flutter mógłby zainstalować taki APK. Nadal używamy `--no-uninstall`.
+Konfigurację wariantów oparto na [dokumentacji Fluttera](https://docs.flutter.dev/deployment/flavors).
+
+```powershell
+$testRun = Get-Date -Format yyyyMMddHHmmss
+flutter test integration_test/refueling_crud_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/refueling_crud_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=verify --dart-define=FUELTRACK_TEST_RUN=$testRun
+flutter test integration_test/refueling_crud_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=empty --dart-define=FUELTRACK_TEST_RUN=$testRun
+```
+
+`create`: dwa wpisy z formularza, anulowanie usunięcia, usunięcie jednego wpisu,
+edycja drugiego z zachowaniem ID, ostrzeżenie o niezapisanych zmianach.
+`verify`: nowy proces odczytuje zapisaną edycję, usuwa pozostały wpis i sprawdza
+puste ekrany. `empty`: kolejny nowy proces potwierdza trwałość usunięcia i usuwa
+wyłącznie plik tego konkretnego testu. Każdy testowy przebieg ma mieć unikalne RUN.
+Zwykłej aplikacji nie trzeba odinstalowywać ani czyścić jej danych.
+
+Wszystkie trzy fazy etapu 3C przeszły na emulatorze Android 17 (API 37).
+Pomiędzy fazami zatrzymywano tylko proces pakietu `.integration`. Przed testami
+sprawdzono identyfikator APK, a SHA-256 rzeczywistej `fueltrack.db` przed i po
+testach było identyczne. Nie odinstalowano zwykłej aplikacji ani nie czyszczono jej
+danych. Posprzątano wyłącznie konkretne pliki baz testowych.
+Automatyczne wpisywanie używa testowego kanału tekstowego Fluttera, aby zdarzenia
+klawiatury emulatora nie nadpisywały wartości. SQLite pozostaje natywne.
+
+### Samodzielny test CRUD
+
+1. Uruchom `flutter run -d emulator-5554` (domyślnie `production`).
+2. Dodaj własne tankowania. Przy wpisie historycznym sprawdź, czy przebieg
+   mieści się pomiędzy tankowaniami sprzed i po jego dacie; równe wartości są poprawne.
+3. Otwórz szczegóły → „Edytuj”. Zmień notatkę, stację lub litry i zapisz zmiany.
+   Sprawdź szczegóły, historię oraz pulpit. Na liście nie powinno przybyć wpisów.
+4. Zmień pole i naciśnij Wstecz. Sprawdź kontynuowanie edycji i odrzucenie zmian.
+5. Wybierz „Usuń”, najpierw anuluj, potem potwierdź usunięcie wybranego wpisu.
+6. Zamknij i uruchom ponownie aplikację bez odinstalowywania i czyszczenia danych.
+   Edycje i usunięcia mają pozostać zapisane. Koszty i spalanie nadal mają `—`.
+
+Etap 4 wymaga osobnego zatwierdzenia i nie został rozpoczęty.
 
 ## Środowisko
 
@@ -255,12 +332,13 @@ lib/
   models/fuel_type.dart        # stabilne identyfikatory paliw
   models/refueling.dart        # typowany model i mapowanie pól
   data/app_database.dart       # połączenie, schemat i migracje SQLite
-  data/refueling_repository.dart # pełne CRUD, bez podłączenia do ekranów
+  data/refueling_repository.dart # pełne CRUD w SQLite
   logic/refueling_input.dart   # walidacja i dokładna konwersja wejścia
+  logic/refueling_validation.dart # chronologia przebiegu i błędy domenowe
   ui/
-    controllers/refueling_controller.dart # współdzielony stan i odczyt/zapis
+    controllers/refueling_controller.dart # współdzielony stan CRUD
     screens/home_shell.dart    # zakładki i otwieranie widoku dodawania
-    screens/dashboard_screen.dart # pulpit bez tankowań
+    screens/dashboard_screen.dart # pulpit i ostatni zapisany wpis
     screens/refueling_form_screen.dart # formularz dodawania i edycji
     screens/history_screen.dart # historia, grupy miesięcy i stan pusty
     screens/refueling_details_screen.dart # szczegóły wpisu
@@ -289,10 +367,13 @@ test/
   data/app_database_test.dart  # rzeczywiste ograniczenia i wersja SQLite
   data/refueling_repository_test.dart # CRUD i trwałość pliku
   logic/refueling_input_test.dart # przecinek, precyzja i zakres wartości
+  logic/refueling_crud_test.dart # chronologia, zachowanie ID/GPS i trwałość CRUD
   refueling_flow_test.dart     # pełny przepływ i błędy SQLite w interfejsie
+  refueling_crud_flow_test.dart # edycja, usuwanie, potwierdzenia i błędy
   support/app_test_harness.dart # izolowana baza dla testów ekranów
 integration_test/
   refueling_flow_test.dart     # zapis i zimny restart na Androidzie
+  refueling_crud_test.dart     # pełny CRUD i dwa zimne restarty w osobnym pakiecie
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -308,7 +389,7 @@ W PowerShell, w katalogu projektu:
 flutter --version
 flutter doctor -v
 flutter pub get
-dart format --output=none --set-exit-if-changed lib test
+dart format --output=none --set-exit-if-changed lib test integration_test
 flutter analyze
 flutter test
 ```
@@ -324,13 +405,15 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 40 plików, poprawne |
+| Formatowanie | 44 pliki, poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 69 testów przeszło |
-| Test Android 17: create / verify | Obie fazy przeszły, osobna baza testowa |
-| `flutter build apk --debug --no-pub` | Etap 3A: APK zbudowane poprawnie |
+| `flutter test --no-pub` | 89 testów przeszło |
+| Test CRUD Android 17: create / verify / empty | Wszystkie trzy fazy przeszły; edycja i usunięcie przetrwały nowe procesy |
+| `flutter build apk --debug --no-pub` | Etap 3C: zwykłe APK `production` zbudowane poprawnie |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
-| `flutter run -d emulator-5554 --debug --no-pub --no-resident` | Zbudowano APK, zainstalowano i uruchomiono aplikację |
+| Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
+| Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
+| Uruchomienie etapu 3C | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
 
 Testy widgetów działają na komputerze; dodatkowo wykonano powyższą próbę na Androidzie.
 Testy etapu 2A obejmują pusty pulpit, polską lokalizację, przełączanie zakładek,
@@ -347,7 +430,7 @@ i roku oraz anulowanie, zachowanie miesiąca po zmianie zakładki i responsywno�
 Na emulatorze Android 17 sprawdzono puste stany, przełączanie zakładek, formularz
 z historii i zmianę miesiąca. Listę i szczegóły oceniono dodatkowo na podglądach
 wyrenderowanych w środowisku testowym, bez wprowadzania wpisów do aplikacji.
-APK znajduje się w `build/app/outputs/flutter-apk/app-debug.apk` i jest pomijane
+APK zwykłej aplikacji znajduje się w `build/app/outputs/flutter-apk/app-production-debug.apk` i jest pomijane
 przez Git. Projekt iOS nie był uruchamiany ani budowany na Windows.
 
 Weryfikacja etapu 3A obejmuje 33 dodatkowe testy modelu, CRUD, ograniczeń SQLite,
@@ -443,7 +526,7 @@ Po skonfigurowaniu SDK możesz zbudować testowe APK:
 flutter build apk --debug
 ```
 
-Wynik: `build/app/outputs/flutter-apk/app-debug.apk`.
+Wynik: `build/app/outputs/flutter-apk/app-production-debug.apk`.
 
 Instrukcje oficjalne:
 [Android](https://docs.flutter.dev/platform-integration/android/setup),
@@ -453,3 +536,6 @@ Instrukcje oficjalne:
 
 Zachowano projekt iOS z nazwą FuelTrack. Uruchamianie i budowanie wymaga macOS
 i Xcode: [instrukcja Fluttera](https://docs.flutter.dev/platform-integration/ios/setup).
+Warianty wprowadzono na Androidzie do izolacji testów. Przed uruchomieniem na iOS
+trzeba przygotować odpowiadający schemat Xcode `production` (domyślny wariant
+w pubspec), zgodnie z [instrukcją wariantów iOS](https://docs.flutter.dev/deployment/flavors-ios).

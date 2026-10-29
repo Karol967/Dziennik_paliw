@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../data/refueling_repository.dart';
+import '../../logic/refueling_validation.dart';
 import '../../models/refueling.dart';
 
 class RefuelingController extends ChangeNotifier {
@@ -17,6 +18,13 @@ class RefuelingController extends ChangeNotifier {
 
   List<Refueling> get entries => _entries;
   bool get loading => _loading != null;
+
+  Refueling? findById(int id) {
+    for (final entry in _entries) {
+      if (entry.id == id) return entry;
+    }
+    return null;
+  }
 
   Future<void> load() {
     if (_loading != null) return _loading!;
@@ -42,19 +50,50 @@ class RefuelingController extends ChangeNotifier {
   }
 
   Future<void> add(Refueling entry) async {
-    if (_saving) throw StateError('Zapisywanie jest już w toku.');
+    await _mutate(() async {
+      RefuelingValidation.chronology(entry, _entries);
+      final saved = await _repository.create(entry);
+      _replace([..._entries, saved]);
+    });
+  }
+
+  Future<void> update(Refueling entry) async {
+    await _mutate(() async {
+      if (entry.id == null) throw ArgumentError('Wymagane ID wpisu.');
+      RefuelingValidation.chronology(entry, _entries);
+      if (!await _repository.update(entry)) {
+        _replace(_entries.where((item) => item.id != entry.id));
+        throw const MissingRefuelingException();
+      }
+      _replace([..._entries.where((item) => item.id != entry.id), entry]);
+    });
+  }
+
+  Future<void> delete(int id) async {
+    await _mutate(() async {
+      final deleted = await _repository.delete(id);
+      _replace(_entries.where((entry) => entry.id != id));
+      if (!deleted) throw const MissingRefuelingException();
+    });
+  }
+
+  void _replace(Iterable<Refueling> entries) {
+    final sorted = entries.toList()
+      ..sort((a, b) {
+        final time = b.refueledAtUtc.compareTo(a.refueledAtUtc);
+        return time != 0 ? time : b.id!.compareTo(a.id!);
+      });
+    _entries = List.unmodifiable(sorted);
+    _notify();
+  }
+
+  Future<void> _mutate(Future<void> Function() operation) async {
+    if (_saving) throw StateError('Operacja jest już w toku.');
     _saving = true;
     try {
       if (!loaded) await load();
       if (!loaded) throw StateError('Nie można otworzyć dziennika.');
-      final saved = await _repository.create(entry);
-      final updated = [..._entries, saved]
-        ..sort((a, b) {
-          final time = b.refueledAtUtc.compareTo(a.refueledAtUtc);
-          return time != 0 ? time : b.id!.compareTo(a.id!);
-        });
-      _entries = List.unmodifiable(updated);
-      _notify();
+      await operation();
     } finally {
       _saving = false;
     }

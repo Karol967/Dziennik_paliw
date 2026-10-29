@@ -9,11 +9,13 @@ class HistoryScreen extends StatelessWidget {
   const HistoryScreen({
     required this.onAddRefueling,
     this.entries = const [],
+    this.onOpenEntry,
     super.key,
   });
 
   final VoidCallback onAddRefueling;
   final List<RefuelingViewData> entries;
+  final ValueChanged<RefuelingViewData>? onOpenEntry;
 
   Widget _content(Widget child, {double top = 0, double bottom = 0}) => Padding(
     padding: EdgeInsets.fromLTRB(20, top, 20, bottom),
@@ -85,12 +87,14 @@ class HistoryScreen extends StatelessWidget {
                 return _content(
                   RefuelingHistoryCard(
                     entry: entry,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (context) =>
-                            RefuelingDetailsScreen(entry: entry),
-                      ),
-                    ),
+                    onTap: onOpenEntry != null
+                        ? () => onOpenEntry!(entry)
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (context) =>
+                                  RefuelingDetailsScreen(entry: entry),
+                            ),
+                          ),
                   ),
                   bottom: 12,
                 );

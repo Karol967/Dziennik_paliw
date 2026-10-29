@@ -1,11 +1,155 @@
 import 'package:flutter/material.dart';
 
+import '../../logic/refueling_validation.dart';
+import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_data.dart';
+import '../view_data/refueling_view_mapper.dart';
+import 'refueling_form_screen.dart';
 
-class RefuelingDetailsScreen extends StatelessWidget {
-  const RefuelingDetailsScreen({required this.entry, super.key});
+class RefuelingDetailsScreen extends StatefulWidget {
+  const RefuelingDetailsScreen({
+    required this.entry,
+    this.controller,
+    super.key,
+  });
 
   final RefuelingViewData entry;
+  final RefuelingController? controller;
+
+  @override
+  State<RefuelingDetailsScreen> createState() => _RefuelingDetailsScreenState();
+}
+
+class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _edit() async {
+    final original = widget.controller!.findById(widget.entry.id!);
+    if (original == null || _busy) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => RefuelingFormScreen(
+          initialEntry: original,
+          onSave: widget.controller!.update,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(RefuelingViewData entry) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final localizations = MaterialLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Usunąć tankowanie?'),
+        content: Text(
+          '${localizations.formatCompactDate(entry.dateTime)}, '
+          '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(entry.dateTime), alwaysUse24HourFormat: true)}\n'
+          '${entry.stationOrFuel} · ${entry.liters} l · ${entry.odometer} km\n\n'
+          'Tej operacji nie można cofnąć.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Anuluj'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Usuń'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (confirmed != true) {
+      setState(() => _busy = false);
+      return;
+    }
+    try {
+      await widget.controller!.delete(entry.id!);
+      if (mounted) Navigator.of(context).pop();
+    } on MissingRefuelingException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'Nie udało się usunąć tankowania. Spróbuj ponownie.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _content() {
+    var entry = widget.entry;
+    final controller = widget.controller;
+    if (controller != null && entry.id != null) {
+      final current = controller.findById(entry.id!);
+      if (current == null) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Szczegóły tankowania')),
+          body: const SafeArea(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Ten wpis już nie istnieje. Wróć do historii tankowań.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      entry = RefuelingViewMapper.fromModel(current);
+    }
+    final editable = controller != null && entry.id != null && !_busy;
+    return PopScope(
+      canPop: !_busy,
+      child: _DetailsContent(
+        entry: entry,
+        onEdit: editable ? _edit : null,
+        onDelete: editable ? () => _delete(entry) : null,
+        busy: _busy,
+        error: _error,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.controller == null
+      ? _content()
+      : ListenableBuilder(
+          listenable: widget.controller!,
+          builder: (context, child) => _content(),
+        );
+}
+
+class _DetailsContent extends StatelessWidget {
+  const _DetailsContent({
+    required this.entry,
+    this.onEdit,
+    this.onDelete,
+    this.busy = false,
+    this.error,
+  });
+  final RefuelingViewData entry;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+  final bool busy;
+  final String? error;
 
   String _optional(String? value, String fallback) =>
       value?.trim().isNotEmpty == true ? value!.trim() : fallback;
@@ -17,7 +161,10 @@ class RefuelingDetailsScreen extends StatelessWidget {
     final localizations = MaterialLocalizations.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Szczegóły tankowania')),
+      appBar: AppBar(
+        title: const Text('Szczegóły tankowania'),
+        automaticallyImplyLeading: !busy,
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -137,24 +284,27 @@ class RefuelingDetailsScreen extends StatelessWidget {
                     runSpacing: 12,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: null,
+                        onPressed: onEdit,
                         icon: const Icon(Icons.edit_outlined),
                         label: const Text('Edytuj'),
                       ),
                       OutlinedButton.icon(
-                        onPressed: null,
+                        onPressed: onDelete,
                         icon: const Icon(Icons.delete_outline_rounded),
                         label: const Text('Usuń'),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'Edycja i usuwanie wpisów będą dostępne wkrótce.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                  if (busy) const Text('Usuwanie…'),
+                  if (error != null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error!,
+                        style: TextStyle(color: colors.error),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

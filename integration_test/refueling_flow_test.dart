@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:fueltrack/app.dart';
@@ -37,6 +38,11 @@ void main() {
   testWidgets('SQLite na Androidzie — $phase, osobny plik testowy', (
     tester,
   ) async {
+    if (appFlavor != 'integration') {
+      throw StateError(
+        'Test wymaga --flavor integration. Nie otwarto żadnej bazy.',
+      );
+    }
     if (!RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(run)) {
       throw ArgumentError('Niepoprawny identyfikator testu.');
     }
@@ -121,7 +127,7 @@ void main() {
                 find.widgetWithText(OutlinedButton, action),
               )
               .onPressed,
-          isNull,
+          isNotNull,
         );
       }
       expect(tester.takeException(), isNull);

@@ -6,10 +6,12 @@ import '../../data/app_database.dart';
 import '../../data/refueling_repository.dart';
 import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_mapper.dart';
+import '../view_data/refueling_view_data.dart';
 
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'refueling_form_screen.dart';
+import 'refueling_details_screen.dart';
 import 'statistics_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -49,6 +51,15 @@ class _HomeShellState extends State<HomeShell> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => RefuelingFormScreen(onSave: _controller.add),
+      ),
+    );
+  }
+
+  void _openEntry(RefuelingViewData entry) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            RefuelingDetailsScreen(entry: entry, controller: _controller),
       ),
     );
   }
@@ -135,10 +146,12 @@ class _HomeShellState extends State<HomeShell> {
                           onShowHistory: () =>
                               setState(() => _selectedIndex = 1),
                           latestEntry: entries.isEmpty ? null : entries.first,
+                          onOpenEntry: _openEntry,
                         ),
                         HistoryScreen(
                           onAddRefueling: _openRefueling,
                           entries: entries,
+                          onOpenEntry: _openEntry,
                         ),
                         StatisticsScreen(hasEntries: entries.isNotEmpty),
                       ],

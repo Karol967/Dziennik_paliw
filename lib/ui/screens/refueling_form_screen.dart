@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../logic/refueling_input.dart';
+import '../../logic/refueling_validation.dart';
 import '../../models/fuel_type.dart';
 import '../../models/refueling.dart';
 
@@ -11,9 +13,15 @@ import '../widgets/refueling_form_section.dart';
 import '../widgets/refueling_number_field.dart';
 
 class RefuelingFormScreen extends StatefulWidget {
-  const RefuelingFormScreen({this.initialValues, this.onSave, super.key});
+  const RefuelingFormScreen({
+    this.initialValues,
+    this.initialEntry,
+    this.onSave,
+    super.key,
+  });
 
   final RefuelingFormValues? initialValues;
+  final Refueling? initialEntry;
   final Future<void> Function(Refueling)? onSave;
 
   @override
@@ -33,14 +41,33 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
   bool _submitted = false;
   bool _saving = false;
   String? _saveError;
+  String? _odometerError;
+  late final List<Object> _baseline;
+  bool _allowPop = false;
+  bool _confirmingLeave = false;
 
-  bool get _isEditing => widget.initialValues != null;
+  bool get _isEditing =>
+      widget.initialEntry != null || widget.initialValues != null;
+  List<Object> get _snapshot => [
+    _dateTime,
+    _fuel,
+    _fullTank,
+    _odometer.text,
+    _liters.text,
+    _price.text,
+    _station.text,
+    _note.text,
+  ];
+  bool get _dirty => !listEquals(_baseline, _snapshot);
 
   @override
   void initState() {
     super.initState();
     final values =
-        widget.initialValues ?? RefuelingFormValues(dateTime: DateTime.now());
+        (widget.initialEntry == null
+            ? widget.initialValues
+            : RefuelingFormValues.fromModel(widget.initialEntry!)) ??
+        RefuelingFormValues(dateTime: DateTime.now());
     _dateTime = values.dateTime;
     _fuel = values.fuel;
     _fullTank = values.fullTank;
@@ -51,6 +78,43 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     );
     _station = TextEditingController(text: values.station);
     _note = TextEditingController(text: values.note);
+    _baseline = _snapshot;
+    _odometer.addListener(_clearOdometerError);
+  }
+
+  void _clearOdometerError() {
+    if (_odometerError != null) setState(() => _odometerError = null);
+  }
+
+  Future<void> _requestLeave() async {
+    if (_saving || _confirmingLeave) return;
+    if (_dirty) {
+      _confirmingLeave = true;
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Niezapisane zmiany'),
+          content: const Text('Czy odrzucić wprowadzone zmiany?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Kontynuuj edycję'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Odrzuć zmiany'),
+            ),
+          ],
+        ),
+      );
+      _confirmingLeave = false;
+      if (!mounted || discard != true) return;
+    }
+    if (mounted) {
+      setState(() => _allowPop = true);
+      Navigator.of(context).pop();
+    }
   }
 
   @override
@@ -64,10 +128,11 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
   void _dismissKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 
   Future<void> _save() async {
-    if (_saving || widget.onSave == null || _isEditing) return;
+    if (_saving || widget.onSave == null) return;
     setState(() {
       _submitted = true;
       _saveError = null;
+      _odometerError = null;
     });
     final invalid = _formKey.currentState!.validateGranularly();
     if (invalid.isNotEmpty) {
@@ -98,9 +163,26 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
         fullTank: _fullTank,
         station: _station.text,
         note: _note.text,
+        original: widget.initialEntry,
       );
       await widget.onSave!(entry);
-      if (mounted) Navigator.of(context).pop();
+      if (mounted) {
+        setState(() => _allowPop = true);
+        Navigator.of(context).pop();
+      }
+    } on RefuelingValidationException catch (error) {
+      if (mounted) {
+        setState(() => _odometerError = error.message);
+        final invalid = _formKey.currentState!.validateGranularly();
+        if (invalid.isNotEmpty) {
+          await Scrollable.ensureVisible(
+            invalid.first.context,
+            alignment: 0.15,
+          );
+        }
+      }
+    } on MissingRefuelingException catch (error) {
+      if (mounted) setState(() => _saveError = error.message);
     } catch (_) {
       if (mounted) {
         setState(
@@ -126,6 +208,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     );
     if (!mounted || selected == null) return;
     setState(() {
+      _odometerError = null;
       _dateTime = DateTime(
         selected.year,
         selected.month,
@@ -150,6 +233,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     );
     if (!mounted || selected == null) return;
     setState(() {
+      _odometerError = null;
       _dateTime = DateTime(
         _dateTime.year,
         _dateTime.month,
@@ -167,10 +251,14 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
     final localizations = MaterialLocalizations.of(context);
 
     return PopScope(
-      canPop: !_saving,
+      canPop: !_saving && (!_dirty || _allowPop),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _requestLeave();
+      },
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !_saving,
+          leading: _saving ? null : BackButton(onPressed: _requestLeave),
           title: Text(_isEditing ? 'Edytuj tankowanie' : 'Dodaj tankowanie'),
           actions: [
             if (MediaQuery.viewInsetsOf(context).bottom > 0)
@@ -193,6 +281,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                   absorbing: _saving,
                   child: Form(
                     key: _formKey,
+                    onChanged: () => setState(() {}),
                     autovalidateMode: _submitted
                         ? AutovalidateMode.onUserInteraction
                         : AutovalidateMode.disabled,
@@ -220,8 +309,11 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                             children: [
                               FormField<DateTime>(
                                 initialValue: _dateTime,
-                                validator: (_) =>
-                                    RefuelingInput.dateError(_dateTime),
+                                validator: (_) => RefuelingInput.dateError(
+                                  _dateTime,
+                                  offsetMinutes:
+                                      widget.initialEntry?.utcOffsetMinutes,
+                                ),
                                 builder: (field) => Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
@@ -271,7 +363,8 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                                     RefuelingInput.numberError(
                                       value,
                                       RefuelingInput.parseOdometer,
-                                    ),
+                                    ) ??
+                                    _odometerError,
                               ),
                             ],
                           ),
@@ -388,7 +481,11 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const RefuelingLocationPreview(),
+                        RefuelingLocationPreview(
+                          address: widget.initialEntry?.locationAddress,
+                          latitude: widget.initialEntry?.latitude,
+                          longitude: widget.initialEntry?.longitude,
+                        ),
                         const SizedBox(height: 24),
                         if (_saveError != null)
                           Padding(
@@ -404,8 +501,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                             ),
                           ),
                         FilledButton(
-                          onPressed:
-                              _saving || _isEditing || widget.onSave == null
+                          onPressed: _saving || widget.onSave == null
                               ? null
                               : _save,
                           child: Text(
@@ -418,7 +514,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        if (_isEditing || widget.onSave == null)
+                        if (widget.onSave == null)
                           Text(
                             'Zapisywanie tankowań jest jeszcze niedostępne.',
                             textAlign: TextAlign.center,

@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val flutterTarget = providers.gradleProperty("target").orNull?.replace('\\', '/') ?: ""
+if ((flutterTarget.startsWith("integration_test/") || flutterTarget.contains("/integration_test/")) &&
+    gradle.startParameter.taskNames.any { it.contains("production", ignoreCase = true) }) {
+    throw GradleException("Testy integracyjne wymagaja --flavor integration. Zablokowano budowanie dla pakietu uzytkownika.")
+}
+
 android {
     namespace = "pl.edu.fueltrack.fueltrack"
     compileSdk = flutter.compileSdkVersion
@@ -34,6 +40,20 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // Testy natywne mają oddzielny pakiet i katalog danych Androida.
+    flavorDimensions += "environment"
+    productFlavors {
+        create("production") {
+            dimension = "environment"
+            manifestPlaceholders["appLabel"] = "FuelTrack"
+        }
+        create("integration") {
+            dimension = "environment"
+            applicationIdSuffix = ".integration"
+            manifestPlaceholders["appLabel"] = "FuelTrack Test"
         }
     }
 }

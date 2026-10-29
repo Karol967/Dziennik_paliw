@@ -10,12 +10,14 @@ class DashboardScreen extends StatelessWidget {
     required this.onAddRefueling,
     required this.onShowHistory,
     this.latestEntry,
+    this.onOpenEntry,
     super.key,
   });
 
   final VoidCallback onAddRefueling;
   final VoidCallback onShowHistory;
   final RefuelingViewData? latestEntry;
+  final ValueChanged<RefuelingViewData>? onOpenEntry;
 
   @override
   Widget build(BuildContext context) {
@@ -143,12 +145,14 @@ class DashboardScreen extends StatelessWidget {
               else
                 RefuelingHistoryCard(
                   entry: latestEntry!,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) =>
-                          RefuelingDetailsScreen(entry: latestEntry!),
-                    ),
-                  ),
+                  onTap: onOpenEntry != null
+                      ? () => onOpenEntry!(latestEntry!)
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (context) =>
+                                RefuelingDetailsScreen(entry: latestEntry!),
+                          ),
+                        ),
                 ),
             ],
           ),
