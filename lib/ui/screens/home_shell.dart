@@ -72,9 +72,10 @@ class _HomeShellState extends State<HomeShell> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, child) {
-        final entries = _controller.entries
-            .map(RefuelingViewMapper.fromModel)
-            .toList();
+        final entries = _controller.entries;
+        final latest = entries.isEmpty
+            ? null
+            : RefuelingViewMapper.fromModel(entries.first);
         return PopScope(
           canPop: _selectedIndex == 0,
           onPopInvokedWithResult: (didPop, result) {
@@ -146,13 +147,13 @@ class _HomeShellState extends State<HomeShell> {
                           onAddRefueling: _openRefueling,
                           onShowHistory: () =>
                               setState(() => _selectedIndex = 1),
-                          latestEntry: entries.isEmpty ? null : entries.first,
+                          latestEntry: latest,
                           onOpenEntry: _openEntry,
                           statistics: _controller.statistics,
                         ),
                         HistoryScreen(
                           onAddRefueling: _openRefueling,
-                          entries: entries,
+                          records: entries,
                           onOpenEntry: _openEntry,
                         ),
                         StatisticsScreen(

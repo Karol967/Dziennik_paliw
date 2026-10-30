@@ -15,6 +15,7 @@ class RefuelingController extends ChangeNotifier {
   Future<void>? _loading;
   bool _disposed = false;
   bool _saving = false;
+  int _revision = 0;
   bool initialized = false;
   bool loaded = false;
   String? error;
@@ -30,24 +31,34 @@ class RefuelingController extends ChangeNotifier {
   }
 
   Future<void> load() {
+    if (_disposed) return Future.value();
     if (_loading != null) return _loading!;
-    final operation = _load();
+    // Ustawiamy _loading przed pierwszym notify, także dla reentrantnego listenera.
+    final operation = Future<void>.microtask(_load);
     _loading = operation;
     return operation;
   }
 
   Future<void> _load() async {
+    if (_disposed) {
+      _loading = null;
+      return;
+    }
+    final revision = _revision;
     error = null;
     _notify();
     try {
       final entries = await _repository.getAll();
+      if (_disposed || revision != _revision) return;
       _entries = List.unmodifiable(entries);
       _statistics = FuelStatistics(_entries);
       loaded = true;
     } catch (_) {
-      error = 'Nie udało się odczytać tankowań. Spróbuj ponownie.';
+      if (!_disposed && revision == _revision) {
+        error = 'Nie udało się odczytać tankowań. Spróbuj ponownie.';
+      }
     } finally {
-      initialized = true;
+      if (!_disposed) initialized = true;
       _loading = null;
       _notify();
     }
@@ -82,6 +93,9 @@ class RefuelingController extends ChangeNotifier {
   }
 
   void _replace(Iterable<Refueling> entries) {
+    if (_disposed) return;
+    _revision++;
+    error = null;
     final sorted = entries.toList()
       ..sort((a, b) {
         final time = b.refueledAtUtc.compareTo(a.refueledAtUtc);
@@ -93,10 +107,12 @@ class RefuelingController extends ChangeNotifier {
   }
 
   Future<void> _mutate(Future<void> Function() operation) async {
+    if (_disposed) throw StateError('Dziennik został zamknięty.');
     if (_saving) throw StateError('Operacja jest już w toku.');
     _saving = true;
     try {
       if (!loaded) await load();
+      if (_disposed) throw StateError('Dziennik został zamknięty.');
       if (!loaded) throw StateError('Nie można otworzyć dziennika.');
       await operation();
     } finally {

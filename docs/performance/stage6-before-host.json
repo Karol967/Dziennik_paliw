@@ -1,0 +1,91 @@
+{
+  "platform": "windows",
+  "dart": "3.13.7 (stable) (Thu Oct 22 14:28:57 2026 -0700) on \"windows_x64\"",
+  "phase": "before",
+  "samples": {
+    "100": {
+      "read_ms_median": 1.76,
+      "read_us": [
+        2358,
+        1760,
+        1656,
+        1988,
+        1419
+      ],
+      "statistics_ms_median": 3.103,
+      "statistics_us": [
+        4252,
+        5471,
+        3103,
+        2406,
+        2385
+      ],
+      "history_cards": 7,
+      "15_tab_switches_ms": 1391.767,
+      "query_plan": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 223,
+          "detail": "SCAN refuelings USING INDEX idx_refuelings_date"
+        }
+      ]
+    },
+    "1000": {
+      "read_ms_median": 4.694,
+      "read_us": [
+        5730,
+        4793,
+        4014,
+        4694,
+        4149
+      ],
+      "statistics_ms_median": 6.72,
+      "statistics_us": [
+        6720,
+        8063,
+        6649,
+        6858,
+        3662
+      ],
+      "history_cards": 36,
+      "15_tab_switches_ms": 2228.645,
+      "query_plan": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 223,
+          "detail": "SCAN refuelings USING INDEX idx_refuelings_date"
+        }
+      ]
+    },
+    "5000": {
+      "read_ms_median": 15.149,
+      "read_us": [
+        15149,
+        16380,
+        14908,
+        16913,
+        13765
+      ],
+      "statistics_ms_median": 17.808,
+      "statistics_us": [
+        18227,
+        17808,
+        16932,
+        17474,
+        18665
+      ],
+      "history_cards": 168,
+      "15_tab_switches_ms": 5096.959,
+      "query_plan": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 223,
+          "detail": "SCAN refuelings USING INDEX idx_refuelings_date"
+        }
+      ]
+    }
+  }
+}

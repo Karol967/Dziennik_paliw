@@ -293,7 +293,7 @@ class HttpGeocodingService implements GeocodingService {
           statusCode: response.statusCode,
         );
       }
-      final bytes = await operation.wait(_readBody(response));
+      final bytes = await _readBody(response, operation);
       final address = provider.parseAddress(jsonDecode(utf8.decode(bytes)));
       operation.ensureActive();
       _cache.put(key, address);
@@ -315,6 +315,12 @@ class HttpGeocodingService implements GeocodingService {
       throw const GeocodingFailure(GeocodingFailureKind.server);
     } finally {
       timer.cancel();
+      try {
+        await operation.body?.cancel();
+      } catch (_) {
+        // Błąd odłączania strumienia nie może zatrzymać zamknięcia klienta
+        // ani zastąpić pierwotnego timeout/anulowania innym wyjątkiem.
+      }
       client?.close();
       operation.stop(GeocodingFailureKind.cancelled);
       if (identical(_active, operation)) {
@@ -324,9 +330,15 @@ class HttpGeocodingService implements GeocodingService {
     }
   }
 
-  Future<List<int>> _readBody(http.StreamedResponse response) async {
+  Future<List<int>> _readBody(
+    http.StreamedResponse response,
+    _AddressRequest operation,
+  ) async {
+    final iterator = StreamIterator(response.stream);
+    operation.body = iterator;
     final bytes = <int>[];
-    await for (final chunk in response.stream) {
+    while (await operation.wait(iterator.moveNext())) {
+      final chunk = iterator.current;
       if (bytes.length + chunk.length > 65536) throw const FormatException();
       bytes.addAll(chunk);
     }
@@ -347,6 +359,7 @@ class HttpGeocodingService implements GeocodingService {
 }
 
 class _AddressRequest {
+  StreamIterator<List<int>>? body;
   final abort = Completer<void>();
   final _stopped = Completer<GeocodingFailure>();
   GeocodingFailure? _failure;

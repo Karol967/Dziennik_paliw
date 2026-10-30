@@ -1,21 +1,83 @@
 import 'package:flutter/material.dart';
 
+import '../../models/refueling.dart';
 import '../view_data/refueling_view_data.dart';
+import '../view_data/refueling_view_mapper.dart';
 import '../widgets/page_heading.dart';
 import '../widgets/refueling_history_card.dart';
 import 'refueling_details_screen.dart';
 
-class HistoryScreen extends StatelessWidget {
+class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     required this.onAddRefueling,
     this.entries = const [],
     this.onOpenEntry,
+    this.records,
     super.key,
   });
 
   final VoidCallback onAddRefueling;
   final List<RefuelingViewData> entries;
   final ValueChanged<RefuelingViewData>? onOpenEntry;
+  // Normalna aplikacja przekazuje niemutowalną migawkę modeli. Tekst tworzymy
+  // tylko dla kart budowanych przez SliverList, bez listy tysięcy sformatowanych kopii.
+  final List<Refueling>? records;
+
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<HistoryScreen> {
+  late List<Object> _rows; // DateTime: nagłówek miesiąca; int: indeks rekordu.
+
+  @override
+  void initState() {
+    super.initState();
+    _prepareRows();
+  }
+
+  @override
+  void didUpdateWidget(covariant HistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.records == null ||
+        !identical(widget.records, oldWidget.records)) {
+      _prepareRows();
+    }
+  }
+
+  void _prepareRows() {
+    final models = widget.records;
+    final views = widget.entries;
+    final order = List.generate(
+      models?.length ?? views.length,
+      (index) => index,
+    );
+    DateTime time(int index) => models != null
+        ? models[index].refueledAtUtc
+        : views[index].sortTime ?? views[index].dateTime;
+    int id(int index) =>
+        models != null ? models[index].id ?? 0 : views[index].id ?? 0;
+    order.sort((a, b) {
+      final comparison = time(b).compareTo(time(a));
+      return comparison != 0 ? comparison : id(b).compareTo(id(a));
+    });
+    final groups = <DateTime, List<int>>{};
+    for (final index in order) {
+      final date = models != null
+          ? models[index].refueledAtUtc.add(
+              Duration(minutes: models[index].utcOffsetMinutes),
+            )
+          : views[index].dateTime;
+      groups.putIfAbsent(DateTime(date.year, date.month), () => []).add(index);
+    }
+    _rows = [
+      for (final group in groups.entries) ...[group.key, ...group.value],
+    ];
+  }
+
+  RefuelingViewData _view(int index) => widget.records == null
+      ? widget.entries[index]
+      : RefuelingViewMapper.fromModel(widget.records![index]);
 
   Widget _content(Widget child, {double top = 0, double bottom = 0}) => Padding(
     padding: EdgeInsets.fromLTRB(20, top, 20, bottom),
@@ -30,19 +92,6 @@ class HistoryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Sortowanie dotyczy wyłącznie prezentacji, bez modyfikowania źródłowej listy.
-    final sorted = List<RefuelingViewData>.of(entries)
-      ..sort((a, b) {
-        final time = (b.sortTime ?? b.dateTime).compareTo(
-          a.sortTime ?? a.dateTime,
-        );
-        return time != 0 ? time : (b.id ?? 0).compareTo(a.id ?? 0);
-      });
-    final groups = <DateTime, List<RefuelingViewData>>{};
-    for (final entry in sorted) {
-      final month = DateTime(entry.dateTime.year, entry.dateTime.month);
-      groups.putIfAbsent(month, () => []).add(entry);
-    }
 
     return CustomScrollView(
       key: const PageStorageKey('history'),
@@ -57,50 +106,49 @@ class HistoryScreen extends StatelessWidget {
             bottom: 24,
           ),
         ),
-        if (entries.isEmpty)
+        if (_rows.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: _content(
-              _EmptyHistory(onAddRefueling: onAddRefueling),
+              _EmptyHistory(onAddRefueling: widget.onAddRefueling),
               bottom: 28,
             ),
           )
         else ...[
-          for (final group in groups.entries) ...[
-            SliverToBoxAdapter(
-              child: _content(
-                Text(
-                  MaterialLocalizations.of(context).formatMonthYear(group.key),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                top: 8,
-                bottom: 12,
-              ),
-            ),
-            SliverList.builder(
-              itemCount: group.value.length,
-              itemBuilder: (context, index) {
-                final entry = group.value[index];
+          SliverList.builder(
+            itemCount: _rows.length,
+            itemBuilder: (context, index) {
+              final row = _rows[index];
+              if (row is DateTime) {
                 return _content(
-                  RefuelingHistoryCard(
-                    entry: entry,
-                    onTap: onOpenEntry != null
-                        ? () => onOpenEntry!(entry)
-                        : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (context) =>
-                                  RefuelingDetailsScreen(entry: entry),
-                            ),
-                          ),
+                  Text(
+                    MaterialLocalizations.of(context).formatMonthYear(row),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  top: 8,
                   bottom: 12,
                 );
-              },
-            ),
-          ],
+              }
+              final entry = _view(row as int);
+              return _content(
+                RefuelingHistoryCard(
+                  entry: entry,
+                  onTap: widget.onOpenEntry != null
+                      ? () => widget.onOpenEntry!(entry)
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (context) =>
+                                RefuelingDetailsScreen(entry: entry),
+                          ),
+                        ),
+                ),
+                bottom: 12,
+              );
+            },
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: 16)),
         ],
       ],

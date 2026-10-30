@@ -15,7 +15,11 @@ i statystyk; zamknięto go commitem `6c13858` po przejściu 144 testów.
 Etap 5A dodaje opcjonalną lokalizację na żądanie, zapisywaną z tankowaniem;
 zamknięto go commitem `e1ffa84` po ponownym przejściu 183 testów.
 Etap 5B dodaje pobieranie przybliżonego adresu przez HTTPS, ręczną edycję adresu
-i obsługę błędów sieci, z zachowaniem działania dziennika offline.
+i obsługę błędów sieci, z zachowaniem działania dziennika offline;
+zamknięto go commitem `d90b5fd` po przejściu 235 testów.
+Etap 6 ogranicza budowanie i formatowanie kart historii oraz poprawia obsługę
+spóźnionych operacji i zwalnianie strumienia HTTP. Raport pomiarów i testów
+znajduje się w [docs/stage6-report.md](docs/stage6-report.md).
 Obecny układ oraz turkusowy motyw aplikacji są zachowane.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
@@ -750,6 +754,61 @@ przy wymuszonym `lang=pl`; po usunięciu tego parametru pojedyncza próba zwróc
 pojedyncze próby diagnostyczne, oddzielone poprawką kodu. Nie ma automatycznych
 wywołań tego narzędzia ani wbudowanego ponawiania.
 
+## Etap 6 — pamięć, bateria i stabilność
+
+### Oszczędzanie pamięci
+
+Historia używa jednego leniwego `SliverList.builder` dla nagłówków i kart.
+Sformatowane opisy powstają tylko dla budowanych kart; nie ma dodatkowej listy
+tekstowych kopii wszystkich tankowań. Metadane miesięcy odświeżają się po zmianie
+migawki rekordów. Statystyki i wyniki filtrów współdzielą migawkę danych, zamiast
+przeliczać się przy każdym przełączeniu zakładki. Kontrolery formularza są zwalniane,
+a spóźnione odpowiedzi nie odtwarzają zamkniętego lub nieaktualnego stanu.
+
+W kontrolowanej próbie **Android profile, 5000 wpisów** liczba zbudowanych kart
+spadła ze 170 do 6, a sterta Dart po GC z 32,264 do 17,434 MiB. RSS procesu
+wynosił 332,531/300,617 MiB. Nie jest to gwarancja zużycia RAM na każdym telefonie.
+Pełne próbki przed/po dla 100/1000/5000 rekordów, pomiary klatek i ograniczenia
+DevTools opisano w [raporcie etapu 6](docs/stage6-report.md).
+
+### Baza i zasoby
+
+Właściciel dziennika współdzieli połączenie `AppDatabase`, które zamyka przy
+zwalnianiu. Równoczesne odczyty inicjalizujące korzystają z jednego Future.
+Odczyt posortowanej historii wykorzystuje istniejący `idx_refuelings_date`;
+test `EXPLAIN QUERY PLAN` potwierdza brak tymczasowego sortowania.
+CRUD aktualizuje migawkę w RAM, bez kolejnego pełnego odczytu. Schemat pozostał
+bez zmian. Wszystkie modele nadal są w RAM — nie dodano paginacji dla ogromnych
+dzienników ani nie zmieniono algorytmów obliczeniowych.
+
+### GPS, cache API i bateria
+
+GPS uruchamia tylko przycisk użytkownika. Subskrypcja kończy się po pozycji,
+błędzie, anulowaniu lub limicie oczekiwania na pomiar (20 s). Nie ma śledzenia
+w tle ani cyklicznego odpytywania. Serwis HTTP zamyka klienta i jawnie odłącza
+strumień odpowiedzi również po timeout/anulowaniu. Cache adresów ma limit 64
+wpisów i ważność 24 h; trafienie nie generuje HTTP. Limiter procesu (1,1 s)
+i `Retry-After` ograniczają ponowienia, bez automatycznego odpytywania.
+To zmniejsza liczbę odczytów GPS i transmisji; nie wykonano pomiaru zużycia baterii
+w procentach ani nie deklarujemy takiego wyniku.
+
+### Offline i testowanie
+
+Dodawanie, edycja, usuwanie, historia i statystyki działają bez internetu.
+Pobranie adresu jest opcjonalne; błąd sieci nie blokuje zapisu. Dane i adresy
+zapisane w SQLite przetrwają restart, a cache w RAM jest wtedy tworzony od nowa.
+Testy HTTP używają atrap, a próba natywnego transportu offline z wyłączonym
+Wi-Fi i danymi kieruje się do zarezerwowanej domeny `.invalid`.
+W etapie 6 nie odpytywano publicznego serwera Photon.
+
+Nowe testy obejmują zasoby i asynchronię, szybkie kliknięcia tras/dialogów,
+duże czcionki, małe i obrócone ekrany, długie teksty, klawiaturę, grupowanie
+miesięcy z różnymi strefami oraz wydajność. Testy Androida używają wyłącznie
+`--flavor integration`, osobnego pakietu i baz. Nie wolno czyścić ani odinstalowywać
+zwykłej aplikacji do testów. Surowe pomiary są w `docs/performance/`;
+instrukcja odtworzenia i ręcznej kontroli jest w [raporcie](docs/stage6-report.md).
+Etap 7 nie został rozpoczęty.
+
 ## Środowisko
 
 Zweryfikowane 29.10.2026:
@@ -842,10 +901,17 @@ test/
   refueling_flow_test.dart     # pełny przepływ i błędy SQLite w interfejsie
   refueling_crud_flow_test.dart # edycja, usuwanie, potwierdzenia i błędy
   statistics_integration_test.dart # wyniki, formularz, miesiące/paliwa i CRUD na testowym SQLite
+  resource_stability_test.dart # spóźnione odczyty, dispose, współdzielenie operacji i HTTP
+  navigation_stability_test.dart # szybkie otwieranie ekranów i dialogów
+  ui_stability_test.dart       # układy, długie teksty, strefy dat i klawiatura
+  performance_test.dart        # SQL, migawka statystyk i leniwa historia 100/1000/5000
   support/app_test_harness.dart # izolowana baza dla testów ekranów
   support/fake_location_service.dart # kontrolowana atrapa serwisu GPS
   support/fake_geocoding_service.dart # kontrolowany serwis i JSON adresów
+  support/performance_records.dart # kontrolowane dane tylko do pomiarów
 integration_test/
+  performance_test.dart        # Android profile, klatki, pamięć, formularze i obrót
+  support/memory_probe.dart    # lokalne RPC VM Service, wyłącznie instrumentacja testowa
   refueling_flow_test.dart     # zapis i zimny restart na Androidzie
   refueling_crud_test.dart     # pełny CRUD i dwa zimne restarty w osobnym pakiecie
   statistics_flow_test.dart    # statystyki i pełny przepływ w osobnym pakiecie
@@ -856,6 +922,8 @@ android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
 
+Sterownik pomiaru `test_driver/performance_driver.dart` zapisuje wyniki do
+`.dart_tool/`; zapisane próbki porównawcze są w `docs/performance/`.
 Pozostałe katalogi będą dodawane wraz z funkcjonalnościami.
 Tymczasowy identyfikator aplikacji: `pl.edu.fueltrack.fueltrack`.
 
@@ -867,7 +935,7 @@ W PowerShell, w katalogu projektu:
 flutter --version
 flutter doctor -v
 flutter pub get
-dart format --output=none --set-exit-if-changed lib test integration_test
+dart format --output=none --set-exit-if-changed lib test integration_test test_driver tool
 flutter analyze
 flutter test
 ```
@@ -883,18 +951,19 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 67 plików Dart (w tym narzędzie ręcznej próby), poprawne |
+| Formatowanie | 75 plików Dart (w tym instrumentacja pomiarów), poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 235 testów przeszło: dotychczasowe 183 oraz 37 testów serwisu/stanu API i 15 testów formularza z adresem |
-| Geokodowanie Android 17 | Przeszły create / verify (atrapa HTTP i natywne SQLite) oraz offline (rzeczywisty transport, wyłączone Wi-Fi i dane) |
-| Kontrolowana próba HTTPS Photon | Po poprawieniu wymuszonego języka zwrócono rzeczywisty adres publicznego punktu w Warszawie; bez automatycznych ponowień |
-| GPS Android 17 | Przeszły create / verify / denied / forever / disabled / approximate w osobnym pakiecie i bazach |
-| Regresja Android 17: etapy 3B, 3C i 4B | Ponownie przeszło osiem faz zapisu, CRUD, statystyk i zimnych restartów |
-| `flutter build apk --debug --no-pub` | Etap 5B: zwykłe APK `production` zbudowane poprawnie, sprawdzone INTERNET, uprawnienia GPS i brak uprawnień w tle |
+| `flutter test --no-pub` | 265 testów przeszło: dotychczasowe 235 oraz 30 nowych testów etapu 6 |
+| Geokodowanie Android 17 | Etap 6: ponownie przeszły create / verify (atrapa HTTP i natywne SQLite) oraz offline (rzeczywisty transport, potwierdzone Wi-Fi=0 i dane=0) |
+| Kontrolowana próba HTTPS Photon | Wykonana w etapie 5B; etap 6 nie wysyłał żądań do publicznego Photon |
+| GPS Android 17 | Etap 6: ponownie przeszły create / verify / denied / forever / disabled / approximate w osobnym pakiecie i bazach |
+| Regresja Android 17: etapy 3B, 3C i 4B | Etap 6: ponownie przeszło osiem faz zapisu, CRUD, statystyk i zimnych restartów; łącznie z HTTP i GPS 17/17 faz |
+| Pomiary etapu 6 | Host i Android profile przed/po dla 100/1000/5000 wpisów, klatki, RAM, 30 cykli formularza i obrót; surowe wyniki w `docs/performance/` |
+| `flutter build apk --debug --no-pub` | Etap 6: zwykłe APK `production` zbudowane poprawnie, sprawdzone INTERNET, uprawnienia GPS i brak uprawnień w tle |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
 | Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
-| Uruchomienie etapu 5B | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
+| Uruchomienie etapu 6 | Zwykłe APK zaktualizowano przez `adb install -r`; sprawdzono pulpit, formularz, pustą historię, statystyki i Wstecz, bez zapisu do bazy |
 
 Testy widgetów działają na komputerze; dodatkowo wykonano powyższą próbę na Androidzie.
 Testy etapu 2A obejmują pusty pulpit, polską lokalizację, przełączanie zakładek,

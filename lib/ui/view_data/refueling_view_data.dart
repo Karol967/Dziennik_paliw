@@ -1,5 +1,5 @@
 /// Dane prezentacyjne wpisu, mapowane z modelu na sformatowany tekst.
-/// Koszt pozostaje niedostępny do etapu obliczeń.
+/// Historia tworzy je leniwie dla budowanych kart, zamiast formatować cały dziennik.
 class RefuelingViewData {
   const RefuelingViewData({
     required this.dateTime,
