@@ -9,6 +9,7 @@ import '../../logic/refueling_validation.dart';
 import '../../models/fuel_type.dart';
 import '../../models/refueling.dart';
 import '../../services/location_service.dart';
+import '../../services/geocoding_service.dart';
 import '../controllers/location_controller.dart';
 import '../widgets/refueling_location_section.dart';
 
@@ -24,6 +25,7 @@ class RefuelingFormScreen extends StatefulWidget {
     this.initialEntry,
     this.onSave,
     this.locationService,
+    this.geocodingService,
     super.key,
   });
 
@@ -31,6 +33,7 @@ class RefuelingFormScreen extends StatefulWidget {
   final Refueling? initialEntry;
   final Future<void> Function(Refueling)? onSave;
   final LocationService? locationService;
+  final GeocodingService? geocodingService;
 
   @override
   State<RefuelingFormScreen> createState() => _RefuelingFormScreenState();
@@ -107,6 +110,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen>
       latitude: widget.initialEntry?.latitude,
       longitude: widget.initialEntry?.longitude,
       address: widget.initialEntry?.locationAddress,
+      geocodingService: widget.geocodingService,
     )..addListener(_onLocationChanged);
     WidgetsBinding.instance.addObserver(this);
     _baseline = _snapshot;

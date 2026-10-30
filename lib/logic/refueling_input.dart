@@ -107,7 +107,9 @@ class RefuelingInput {
       stationName: station.trim().isEmpty ? null : station.trim(),
       note: note.trim().isEmpty ? null : note.trim(),
       locationAddress: replaceLocation
-          ? locationAddress
+          ? (locationAddress == null || locationAddress.trim().isEmpty
+                ? null
+                : locationAddress.trim())
           : original?.locationAddress,
       latitude: replaceLocation ? latitude : original?.latitude,
       longitude: replaceLocation ? longitude : original?.longitude,

@@ -5,6 +5,7 @@ import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_data.dart';
 import '../view_data/refueling_view_mapper.dart';
 import 'refueling_form_screen.dart';
+import '../widgets/geocoding_attribution.dart';
 
 class RefuelingDetailsScreen extends StatefulWidget {
   const RefuelingDetailsScreen({
@@ -262,6 +263,8 @@ class _DetailsContent extends StatelessWidget {
                         label: 'Adres',
                         value: _optional(entry.address, 'Nie dodano adresu'),
                       ),
+                      if (entry.address?.trim().isNotEmpty == true)
+                        const GeocodingAttribution(),
                       _DetailValue(
                         label: 'Szerokość geograficzna',
                         value: _optional(

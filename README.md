@@ -12,7 +12,10 @@ i walidację chronologii; zamknięto go commitem `1f04d5e` po przejściu 89 test
 Etap 4A zawiera logikę kosztów i statystyk i jest zapisany w commicie `83f3e09`.
 Etap 4B podłącza rzeczywiste wyniki do formularza, pulpitu, historii, szczegółów
 i statystyk; zamknięto go commitem `6c13858` po przejściu 144 testów.
-Etap 5A dodaje opcjonalną lokalizację na żądanie, zapisywaną z tankowaniem.
+Etap 5A dodaje opcjonalną lokalizację na żądanie, zapisywaną z tankowaniem;
+zamknięto go commitem `e1ffa84` po ponownym przejściu 183 testów.
+Etap 5B dodaje pobieranie przybliżonego adresu przez HTTPS, ręczną edycję adresu
+i obsługę błędów sieci, z zachowaniem działania dziennika offline.
 Obecny układ oraz turkusowy motyw aplikacji są zachowane.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
@@ -488,7 +491,7 @@ są usuwane po końcowej fazie odpowiedniego scenariusza.
    pulpit nie pokazuje wspólnego spalania dla nieporównywalnych rodzajów paliwa.
 
 Nie odinstalowuj aplikacji ani nie czyść jej danych podczas sprawdzania trwałości.
-Etap 5A opisano poniżej. Etap 5B wymaga osobnego potwierdzenia.
+Etapy 5A i 5B opisano poniżej. Kolejny etap wymaga osobnego potwierdzenia.
 
 ## Etap 5A — lokalizacja na żądanie
 
@@ -599,6 +602,154 @@ Dokumentacja: [geolocator](https://pub.dev/packages/geolocator),
 [uprawnienia Androida](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime),
 [symulowanie lokalizacji](https://developer.android.com/develop/sensors-and-location/location/testing).
 
+## Etap 5B — adres, HTTP i działanie offline
+
+### Wybór i ograniczenia dostawcy
+
+29.10.2026 sprawdzono [publiczne zasady Nominatim](https://operations.osmfoundation.org/policies/nominatim/)
+i [dokumentację reverse geocoding](https://nominatim.org/release-docs/latest/api/Reverse/).
+Nominatim wymaga m.in. maksymalnie 1 żądania/s **łącznie dla wszystkich instalacji**,
+identyfikacji aplikacji, atrybucji, cache oraz możliwości zmiany usługi bez aktualizacji.
+Samo ograniczenie w telefonie nie zapewnia limitu całej aplikacji. Bez własnego
+serwera koordynującego ruch publiczny Nominatim nie został włączony.
+
+Wybrano publiczny serwer demonstracyjny **Photon od komoot**:
+`https://photon.komoot.io/reverse`. Jego [warunki](https://github.com/komoot/photon#demo-server)
+pozwalają na niewielki ruch projektowy, z możliwością ograniczenia lub blokady
+nadmiernego użycia i bez gwarancji dostępności. To rozwiązanie do niewielkiej
+demonstracji studenckiej. Przed szerszą dystrybucją należy uzgodnić usługę z odpowiednim
+dostawcą albo uruchomić własny serwer Photon; nie zakładamy bezwarunkowej dostępności
+publicznego serwera w produkcji.
+
+- Żądania wykonuje wyłącznie przycisk **„Pobierz adres”**. Otwieranie formularza,
+  edycja tekstu, zapis, historia i statystyki nie uruchamiają geokodowania.
+- Wspólny dla instancji serwisu w jednym procesie limiter pozwala rozpocząć
+  kolejne żądanie najwcześniej po 1,1 s. Nie jest to koordynacja całej floty;
+  nie przedstawiamy tego mechanizmu jako spełnienia limitu publicznego Nominatim.
+- Cache w RAM: do 64 adresów, 24 godziny ważności, usuwanie według LRU.
+  Klucz obejmuje serwer i współrzędne do 6 miejsc dziesiętnych (około 0,1 m).
+  Trafienie cache nie wykonuje HTTP. Restart czyści cache w RAM, zachowując
+  wszystkie adresy zapisane w tankowaniach w SQLite.
+- `User-Agent` identyfikuje `FuelTrack/0.1.0` oraz `pl.edu.fueltrack.fueltrack`.
+  Przy formularzu i zapisanym adresie w szczegółach widoczna jest atrybucja
+  **© OpenStreetMap contributors (ODbL)** z adresem
+  `https://www.openstreetmap.org/copyright`, zgodnie z
+  [wytycznymi OSMF](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines).
+- Dane są przybliżone. [API Photon](https://github.com/komoot/photon/blob/master/docs/api-v1.md)
+  szuka jednego pobliskiego obiektu w promieniu 100 m; brak numeru budynku lub
+  dokładnego adresu jest możliwy. Nie pobieramy ani nie uzupełniamy nazwy stacji.
+  Korzystamy z domyślnego języka nazw OSM; nie wymuszamy nieobsługiwanego `lang=pl`.
+  Interfejs i komunikaty aplikacji pozostają po polsku.
+
+### Implementacja
+
+- `GeocodingService` i adapter `PhotonProvider` oddzielają HTTP i format odpowiedzi
+  od formularza. Można wstrzyknąć klienta HTTP, ustawienia, limiter, zegar i cache.
+  Dodano wyłącznie bezpośrednią zależność `http 1.6.0` (wcześniej pośrednią).
+- Limit 10 sekund obejmuje oczekiwanie na odpowiedź i pobieranie jej treści.
+  Żądania są anulowalne, a klient zamykany po wyniku, błędzie, anulowaniu lub timeout.
+  Nie podążamy za przekierowaniami. Treść JSON ma limit 64 KiB, a adres z API
+  500 znaków. Komunikaty rozróżniają sieć, timeout, 4xx, 429, 5xx, błędny JSON
+  oraz brak użytecznego adresu. Dla 429 respektujemy `Retry-After` w sekundach
+  lub jako datę HTTP; bez poprawnego nagłówka odczekujemy co najmniej minutę.
+  Nie ma automatycznych ponowień ani zapytań masowych.
+- Pole **„Adres (opcjonalnie)”** umożliwia ręczny wpis, poprawkę i usunięcie adresu,
+  także bez GPS. Samo pobranie adresu wymaga już wybranych współrzędnych.
+  Wskaźnik ładowania i przycisk anulowania dotyczą tylko adresu; można dalej
+  edytować formularz lub zapisać tankowanie bez czekania na serwer.
+- Błąd API nie usuwa poprzedniego adresu ani współrzędnych. Przyjęcie nowego
+  pomiaru GPS usuwa poprzedni adres. Ręczna edycja, zmiana współrzędnych, usunięcie
+  lokalizacji, zapis, wyjście z formularza i przejście do tła unieważniają
+  wcześniejsze żądanie. Spóźniona odpowiedź nie nadpisuje nowych danych.
+- **„Ustawienia adresu”** pozwalają wyłączyć HTTP lub zmienić pełny endpoint HTTPS
+  na inny serwer zgodny z formatem Photon i danymi OSM, bez aktualizacji aplikacji.
+  Obsługa zupełnie innego formatu API wymaga nowego adaptera. Nie jest to zdalne
+  przełączanie wszystkich instalacji przez operatora. Publiczny Nominatim jest
+  celowo odrzucany w tym ustawieniu. URL nie może zawierać loginu, parametrów ani
+  fragmentu. Przed wybraniem innego serwera trzeba sprawdzić jego zasady użycia.
+- Ustawienia zapisujemy w małym pliku `fueltrack_geocoding.json` w katalogu danych
+  aplikacji. Błędny plik zatrzymuje HTTP i pozwala poprawić ustawienia; nie następuje
+  cichy powrót do innego dostawcy. Zapis używa pliku tymczasowego i podmiany.
+- Istniejące `latitude`, `longitude` i `location_address` przechowują wynik razem
+  z tankowaniem. Schemat SQLite nadal ma wersję 1. Adres jest dostępny offline
+  po ponownym uruchomieniu. Dodawanie, historia, edycja, usuwanie, koszty i spalanie
+  nie zależą od powodzenia HTTP. Uprawnienie `INTERNET` dodano także do głównego
+  manifestu, aby sieć działała poza wariantem debug.
+
+### Samodzielne sprawdzenie API i braku internetu
+
+Do prób z przykładowymi pozycjami użyj osobnej aplikacji **FuelTrack Test**:
+
+```powershell
+flutter run --flavor integration -d emulator-5554
+```
+
+1. Wypełnij formularz. Wpisz adres ręcznie bez GPS i zapisz wpis. Sprawdź go
+   w historii i szczegółach — żądanie sieciowe nie powinno być potrzebne.
+2. W nowym formularzu pobierz GPS, wysyłając punkt z **Extended controls → Location**
+   emulatora (np. szerokość `52.2297`, długość `21.0122`, **Send** podczas odczytu).
+   Samo pobranie GPS nie pobiera adresu. Naciśnij **„Pobierz adres”** i obserwuj
+   ładowanie. Sprawdź adres, popraw go, zapisz i otwórz szczegóły.
+3. Ponowne pobranie dla tego samego punktu korzysta z cache i pokazuje odpowiedni
+   komunikat. Nie generuj serii zapytań do publicznego API w celu wywołania 429.
+4. Po zapisaniu zamknij i uruchom aplikację ponownie (czyści tylko cache w RAM).
+   Wyłącz Wi-Fi i transmisję danych emulatora, otwórz edycję zapisanego wpisu
+   i naciśnij „Pobierz adres”. Oczekuj komunikatu o połączeniu, z zachowanym starym
+   adresem i GPS. Zmień notatkę i zapisz; sprawdź też historię i statystyki offline.
+   Potem przywróć połączenie. Jeśli wynik nadal jest w cache, pobranie może działać
+   bez sieci — to prawidłowe zachowanie.
+5. Sprawdź „Usuń adres” (GPS zostaje) i „Usuń lokalizację” (usuwa oba pola).
+   Nowy pomiar GPS ma usunąć stary adres. Podczas HTTP spróbuj wpisać własny adres,
+   anulować operację, zapisać wpis lub wrócić z formularza.
+6. W „Ustawieniach adresu” wyłącz pobieranie online. Zapisz ustawienia, zamknij
+   aplikację i ponownie je otwórz: wybór ma zostać zachowany. Zmieniaj serwer tylko
+   na usługę zgodną z Photon, której użycie jest dozwolone.
+
+Nie odinstalowuj zwykłego FuelTrack ani nie czyść jego danych.
+Kolejny etap nie został rozpoczęty.
+
+### Testy i kontrolowana próba sieci
+
+Zwykłe testy korzystają wyłącznie z atrap HTTP i kontrolowanych JSON. Obejmują
+serwis, błędy, nagłówki, cache/limity, przerwanie odpowiedzi, ręczną edycję,
+zapis do SQLite, nawigację, anulowanie, spóźnione odpowiedzi i dużą czcionkę.
+
+Test Androida ma fazy `create`, `verify` i `offline`:
+
+```powershell
+flutter test integration_test/geocoding_flow_test.dart -d emulator-5554 --flavor integration --no-uninstall --dart-define=FUELTRACK_TEST_PHASE=create --dart-define=FUELTRACK_TEST_RUN=1793302057400
+```
+
+Powtórz polecenie z `verify`, używając tego samego numeru uruchomienia, aby sprawdzić
+zimny restart i adres zapisany w SQLite. `create`/`verify` używają atrap HTTP.
+Faza `offline` używa prawdziwego klienta dla zarezerwowanej domeny `.invalid`,
+przy wyłączonej sieci emulatora: sprawdza błąd transportu i lokalny zapis, odczyt,
+edycję, usuwanie oraz statystyki. Nie odpytuje publicznego API.
+Po teście trzeba przywrócić poprzedni stan sieci.
+
+Po integracji 5B ponownie przeszły także wszystkie sześć faz GPS (w tym odmowy,
+wyłączone usługi i lokalizacja przybliżona) oraz osiem faz wcześniejszego CRUD
+i statystyk. Razem z trzema fazami adresów daje to **17 udanych faz Androida 17**.
+Wygląd nowej sekcji i ustawień oceniono również w zwykłym APK, otwierając pusty
+formularz i zamykając go bez zapisu oraz bez wywoływania HTTP.
+
+Wszystkie fazy wymagają osobnego pakietu `.integration` i izolowanych plików
+`fueltrack_test_5b_<RUN>_<CASE>.db` oraz ich plików ustawień. Po końcowej fazie
+usuwają tylko własne pliki; zwykła baza `fueltrack.db` pozostaje nietknięta.
+
+Ręczny test prawdziwej usługi jest osobnym narzędziem, poza zestawem testów:
+
+```powershell
+dart run tool/check_geocoding.dart --live-check
+```
+
+Każde świadome uruchomienie wysyła jedno zapytanie dla publicznego punktu
+w centrum Warszawy, nie lokalizacji telefonu. 29.10.2026 próba wykazała HTTP 400
+przy wymuszonym `lang=pl`; po usunięciu tego parametru pojedyncza próba zwróciła
+**„Rondo Romana Dmowskiego, 00-510 Warszawa, Polska”**. Łącznie wykonano dwie
+pojedyncze próby diagnostyczne, oddzielone poprawką kodu. Nie ma automatycznych
+wywołań tego narzędzia ani wbudowanego ponawiania.
+
 ## Środowisko
 
 Zweryfikowane 29.10.2026:
@@ -621,7 +772,7 @@ Otwórz nowy terminal, aby odczytać zmianę; edytor może wymagać restartu.
 SDK pozostaje poza repozytorium.
 
 Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK,
-`sqflite 2.4.5`, `path 1.9.1` oraz `geolocator 14.1.2`.
+`sqflite 2.4.5`, `path 1.9.1`, `geolocator 14.1.2` oraz `http 1.6.0`.
 Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`
 oraz `integration_test` z Flutter SDK.
 `intl` jest zależnością pośrednią lokalizacji. Przechowujemy `pubspec.lock`
@@ -637,11 +788,14 @@ lib/
   models/refueling.dart        # typowany model i mapowanie pól
   data/app_database.dart       # połączenie, schemat i migracje SQLite
   data/refueling_repository.dart # pełne CRUD w SQLite
+  data/geocoding_settings_store.dart # trwałe ustawienia usługi, bez migracji SQLite
   logic/refueling_input.dart   # walidacja i dokładna konwersja wejścia
   logic/refueling_validation.dart # chronologia przebiegu i błędy domenowe
   logic/exact_ratio.dart       # dokładne ułamki i zaokrąglanie połowy w górę
   logic/fuel_statistics.dart   # koszty, ceny ważone i odcinki między pełnymi
   services/location_service.dart # jednorazowa, anulowalna lokalizacja i uprawnienia
+  services/geocoding_service.dart # HTTPS, Photon, błędy, cache i ograniczanie zapytań
+  services/geocoding_settings.dart # konfiguracja serwera i kontrakt jej zapisu
   ui/
     controllers/refueling_controller.dart # współdzielony stan CRUD
     controllers/location_controller.dart # stan pomiaru i opcjonalna pozycja formularza
@@ -665,11 +819,15 @@ lib/
     widgets/form_picker_button.dart # wybór daty lub godziny
     widgets/refueling_form_previews.dart # podgląd kosztu
     widgets/refueling_location_section.dart # współrzędne, dokładność i działania GPS
+    widgets/geocoding_settings_dialog.dart # zmiana serwera Photon i wyłączenie HTTP
+    widgets/geocoding_attribution.dart # źródło danych OSM i licencja
     theme/app_theme.dart       # motyw Material Design 3
 test/
   app_test.dart                # testy interfejsu
   refueling_form_test.dart     # kontrolki i tryb edycji formularza
   location_form_test.dart      # GPS, formularz, zapis SQLite i historia z atrapą GPS
+  geocoding_form_test.dart     # adres, ładowanie, błędy HTTP, ręczna edycja i SQLite
+  services/geocoding_service_test.dart # HTTP, parser, limit, cache i spójność lokalizacji
   services/location_service_test.dart # uprawnienia, anulowanie, błędy i jakość pomiaru
   decimal_input_formatter_test.dart # separator dziesiętny
   history_statistics_test.dart # historia, szczegóły, statystyki i nawigacja
@@ -686,11 +844,14 @@ test/
   statistics_integration_test.dart # wyniki, formularz, miesiące/paliwa i CRUD na testowym SQLite
   support/app_test_harness.dart # izolowana baza dla testów ekranów
   support/fake_location_service.dart # kontrolowana atrapa serwisu GPS
+  support/fake_geocoding_service.dart # kontrolowany serwis i JSON adresów
 integration_test/
   refueling_flow_test.dart     # zapis i zimny restart na Androidzie
   refueling_crud_test.dart     # pełny CRUD i dwa zimne restarty w osobnym pakiecie
   statistics_flow_test.dart    # statystyki i pełny przepływ w osobnym pakiecie
   location_flow_test.dart      # rzeczywiste GPS, uprawnienia i restart w osobnym pakiecie
+  geocoding_flow_test.dart     # adresy, SQLite, restart i brak sieci w osobnym pakiecie
+tool/check_geocoding.dart      # ręczna próba jednego rzeczywistego zapytania HTTPS
 android/                       # projekt Androida
 ios/                           # projekt iOS na przyszłość
 ```
@@ -722,16 +883,18 @@ Wyniki wykonanych sprawdzeń:
 | Sprawdzenie | Wynik |
 | --- | --- |
 | Pobranie zależności | Poprawne |
-| Formatowanie | 57 plików, bez zmian w końcowym sprawdzeniu |
+| Formatowanie | 67 plików Dart (w tym narzędzie ręcznej próby), poprawne |
 | `flutter analyze --no-pub` | Brak problemów |
-| `flutter test --no-pub` | 183 testy przeszły: dotychczasowe 144 oraz 24 testy serwisu/kontrolera i 15 testów formularza GPS |
+| `flutter test --no-pub` | 235 testów przeszło: dotychczasowe 183 oraz 37 testów serwisu/stanu API i 15 testów formularza z adresem |
+| Geokodowanie Android 17 | Przeszły create / verify (atrapa HTTP i natywne SQLite) oraz offline (rzeczywisty transport, wyłączone Wi-Fi i dane) |
+| Kontrolowana próba HTTPS Photon | Po poprawieniu wymuszonego języka zwrócono rzeczywisty adres publicznego punktu w Warszawie; bez automatycznych ponowień |
 | GPS Android 17 | Przeszły create / verify / denied / forever / disabled / approximate w osobnym pakiecie i bazach |
 | Regresja Android 17: etapy 3B, 3C i 4B | Ponownie przeszło osiem faz zapisu, CRUD, statystyk i zimnych restartów |
-| `flutter build apk --debug --no-pub` | Etap 5A: zwykłe APK `production` zbudowane poprawnie, sprawdzone uprawnienia i opcjonalne funkcje sprzętowe |
+| `flutter build apk --debug --no-pub` | Etap 5B: zwykłe APK `production` zbudowane poprawnie, sprawdzone INTERNET, uprawnienia GPS i brak uprawnień w tle |
 | Urządzenia Android | Emulator Android 17 (API 37), `emulator-5554` |
 | Izolacja Androida | Osobny pakiet `.integration`, osobne pliki testowe, blokada niewłaściwego wariantu |
 | Baza użytkownika po testach | Identyczny SHA-256 jak przed testami, bez odinstalowywania i czyszczenia danych |
-| Uruchomienie etapu 5A | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
+| Uruchomienie etapu 5B | Zwykłe APK zaktualizowano przez `adb install -r` i uruchomiono na emulatorze |
 
 Testy widgetów działają na komputerze; dodatkowo wykonano powyższą próbę na Androidzie.
 Testy etapu 2A obejmują pusty pulpit, polską lokalizację, przełączanie zakładek,
