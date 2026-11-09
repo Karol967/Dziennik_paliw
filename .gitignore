@@ -46,3 +46,13 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Konfiguracje lokalne i poświadczenia administracyjne Firebase
+**/google-services.json
+!/android/app/src/production/google-services.json
+**/GoogleService-Info.plist
+**/firebase_options*.dart
+/.firebaserc
+/firebase.json
+**/*service-account*.json
+**/*firebase-adminsdk*.json

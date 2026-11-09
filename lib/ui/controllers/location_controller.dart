@@ -13,9 +13,13 @@ class LocationController extends ChangeNotifier {
     double? longitude,
     this.address,
     GeocodingService? geocodingService,
+    GeocodingCache? geocodingCache,
   }) : _geocoding =
            geocodingService ??
-           HttpGeocodingService(store: FileGeocodingSettingsStore.shared),
+           HttpGeocodingService(
+             store: FileGeocodingSettingsStore.shared,
+             cache: geocodingCache,
+           ),
        fix = latitude == null || longitude == null
            ? null
            : LocationFix(latitude: latitude, longitude: longitude) {

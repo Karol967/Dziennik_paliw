@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/refueling_repository.dart';
@@ -14,7 +16,7 @@ class RefuelingController extends ChangeNotifier {
   FuelStatistics get statistics => _statistics;
   Future<void>? _loading;
   bool _disposed = false;
-  bool _saving = false;
+  Completer<void>? _saving;
   int _revision = 0;
   bool initialized = false;
   bool loaded = false;
@@ -22,6 +24,10 @@ class RefuelingController extends ChangeNotifier {
 
   List<Refueling> get entries => _entries;
   bool get loading => _loading != null;
+
+  Future<void> waitForPendingOperations() async {
+    await Future.wait([?_loading, ?_saving?.future]);
+  }
 
   Refueling? findById(int id) {
     for (final entry in _entries) {
@@ -108,15 +114,16 @@ class RefuelingController extends ChangeNotifier {
 
   Future<void> _mutate(Future<void> Function() operation) async {
     if (_disposed) throw StateError('Dziennik został zamknięty.');
-    if (_saving) throw StateError('Operacja jest już w toku.');
-    _saving = true;
+    if (_saving != null) throw StateError('Operacja jest już w toku.');
+    final saving = _saving = Completer<void>();
     try {
       if (!loaded) await load();
       if (_disposed) throw StateError('Dziennik został zamknięty.');
       if (!loaded) throw StateError('Nie można otworzyć dziennika.');
       await operation();
     } finally {
-      _saving = false;
+      _saving = null;
+      saving.complete();
     }
   }
 

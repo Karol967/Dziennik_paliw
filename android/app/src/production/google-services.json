@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "16959905012",
+    "project_id": "dziennik-tankowania",
+    "storage_bucket": "dziennik-tankowania.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:16959905012:android:7a78c8b373eeea753812a1",
+        "android_client_info": {
+          "package_name": "pl.edu.fueltrack.fueltrack"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA5_wIH0KQLysei0K5F0DXCblq5Bta-8f0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

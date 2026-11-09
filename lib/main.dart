@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'app.dart';
+import 'services/firebase_auth_service.dart';
+import 'ui/screens/auth_gate.dart';
 
 void main() {
-  runApp(const FuelTrackApp());
+  runApp(const AuthGate(initialize: FirebaseAuthService.initialize));
 }

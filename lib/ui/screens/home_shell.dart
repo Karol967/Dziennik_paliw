@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/app_database.dart';
 import '../../data/refueling_repository.dart';
 import '../../models/fuel_type.dart';
+import '../../services/geocoding_service.dart';
 import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_mapper.dart';
 import '../view_data/refueling_view_data.dart';
@@ -16,9 +17,10 @@ import 'refueling_details_screen.dart';
 import 'statistics_screen.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({this.controller, super.key});
+  const HomeShell({this.controller, this.accountPage, super.key});
 
   final RefuelingController? controller;
+  final WidgetBuilder? accountPage;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -28,6 +30,7 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   AppDatabase? _ownedDatabase;
   late final RefuelingController _controller;
+  final _geocodingCache = GeocodingCache();
 
   @override
   void initState() {
@@ -51,7 +54,10 @@ class _HomeShellState extends State<HomeShell> {
   void _openRefueling() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => RefuelingFormScreen(onSave: _controller.add),
+        builder: (context) => RefuelingFormScreen(
+          onSave: _controller.add,
+          geocodingCache: _geocodingCache,
+        ),
       ),
     );
   }
@@ -59,8 +65,11 @@ class _HomeShellState extends State<HomeShell> {
   void _openEntry(RefuelingViewData entry) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) =>
-            RefuelingDetailsScreen(entry: entry, controller: _controller),
+        builder: (context) => RefuelingDetailsScreen(
+          entry: entry,
+          controller: _controller,
+          geocodingCache: _geocodingCache,
+        ),
       ),
     );
   }
@@ -86,6 +95,15 @@ class _HomeShellState extends State<HomeShell> {
           child: Scaffold(
             appBar: AppBar(
               toolbarHeight: 72,
+              actions: [
+                if (widget.accountPage case final accountPage?)
+                  IconButton(
+                    tooltip: 'Moje konto',
+                    icon: const Icon(Icons.account_circle_outlined),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: accountPage)),
+                  ),
+              ],
               title: Row(
                 children: [
                   DecoratedBox(

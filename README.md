@@ -20,6 +20,9 @@ zamknięto go commitem `d90b5fd` po przejściu 235 testów.
 Etap 6 ogranicza budowanie i formatowanie kart historii oraz poprawia obsługę
 spóźnionych operacji i zwalnianie strumienia HTTP. Raport pomiarów i testów
 znajduje się w [docs/stage6-report.md](docs/stage6-report.md).
+Etap 7 dodaje konta Firebase Authentication w projekcie `dziennik-tankowania`
+i oddzielne dzienniki SQLite dla użytkowników. Konfigurację i uruchomienie
+opisano w [instrukcji dla Androida](#konfiguracja-firebase-na-androidzie).
 Obecny układ oraz turkusowy motyw aplikacji są zachowane.
 Sekcje wcześniejszych etapów opisują ich historyczny zakres.
 
@@ -809,6 +812,165 @@ zwykłej aplikacji do testów. Surowe pomiary są w `docs/performance/`;
 instrukcja odtworzenia i ręcznej kontroli jest w [raporcie](docs/stage6-report.md).
 Etap 7 nie został rozpoczęty.
 
+## Etap 7 — konta FuelTrack
+
+FuelTrack korzysta z Firebase Authentication do rejestracji, logowania i resetu
+hasła przez e-mail. Po uruchomieniu `authStateChanges()` przywraca stan sesji.
+Po zalogowaniu ikona „Moje konto” w górnym pasku otwiera adres e-mail i przycisk
+„Wyloguj się”. Reset ma neutralne potwierdzenie, a e-mail resetujący jest
+zamawiany z językiem polskim. Hasłem i sesją zarządza Firebase SDK.
+
+### Konfiguracja Firebase na Androidzie
+
+W projekcie **`dziennik-tankowania`** włączono **Authentication → Sign-in method →
+Email/Password**. Wariant `production` używa pakietu `pl.edu.fueltrack.fueltrack`.
+Wtyczka Google Services przetwarza `android/app/src/production/google-services.json`
+na zasoby Androida. `Firebase.initializeApp()` odczytuje te zasoby, a
+`authStateChanges()` przekazuje bieżącą sesję do aplikacji. Opcje wygenerowane
+przez FlutterFire w `lib/firebase_options.dart` są zgodne z konfiguracją Androida.
+Plik Dart jest pomocniczy, ponieważ źródłem opcji w tym wariancie są zasoby Gradle.
+[Konfiguracja Google Services dla Androida](https://firebase.google.com/docs/android/google-services-plugin-and-file)
+
+Repozytorium zawiera `google-services.json` wariantu `production` z publicznymi
+identyfikatorami klienta. Lokalne opcje Dart, metadane CLI i klucze kont
+usługowych pozostają poza Gitem. [Klucze API Firebase](https://firebase.google.com/docs/projects/api-keys)
+
+Uruchom aplikację z katalogu repozytorium.
+
+```powershell
+flutter pub get
+flutter run --flavor production -d emulator-5554
+```
+
+Poniższe polecenia służą do odtworzenia konfiguracji istniejącego projektu,
+jeśli zmieni się konfiguracja klienta. Wymagają Firebase CLI na `PATH` i konta
+Google z dostępem do projektu. [Firebase CLI dla Windows](https://firebase.google.com/docs/cli#windows)
+
+```powershell
+firebase login
+firebase projects:list
+dart pub global activate flutterfire_cli
+dart pub global run flutterfire_cli:flutterfire configure --yes --project=dziennik-tankowania --platforms=android --android-package-name=pl.edu.fueltrack.fueltrack --android-out=android/app/src/production/google-services.json --out=lib/firebase_options.dart
+```
+
+FlutterFire dopasowuje rejestrację Androida po identyfikatorze pakietu.
+[Konfiguracja FlutterFire](https://firebase.google.com/docs/flutter/setup)
+· [konfiguracja wariantów](https://github.com/invertase/flutterfire_cli#multi-build-configuration-setup)
+
+Wariant `integration` ma pakiet `pl.edu.fueltrack.fueltrack.integration`,
+własny katalog danych i lokalny Firebase Auth Emulator na potrzeby testów.
+Zwykły start tego wariantu pokazuje informację o konfiguracji, jeśli brakuje
+jego pliku JSON. Do ręcznego testu w chmurze można użyć osobnego projektu
+testowego z Email/Password i zapisać jego plik tylko w `src/integration`.
+
+```powershell
+$fueltrackFirebaseTestProject = 'WPISZ_ID_ODREBNEGO_PROJEKTU_TESTOWEGO'
+dart pub global run flutterfire_cli:flutterfire configure --yes --project=$fueltrackFirebaseTestProject --platforms=android --android-package-name=pl.edu.fueltrack.fueltrack.integration --android-out=android/app/src/integration/google-services.json --out=.dart_tool/firebase_options_integration.dart
+flutter run --flavor integration -d emulator-5554
+```
+
+Aplikację iOS trzeba osobno skonfigurować i zweryfikować na macOS.
+
+### Dane lokalne, import i offline
+
+- Dziennik konta ma osobny plik `fueltrack_account_<SHA-256>.db`. Skrót obejmuje
+  parę projektu Firebase i UID, więc zmiana e-maila nie zmienia pliku. Pulpit,
+  historia i statystyki korzystają z połączenia bieżącego konta. Przy zmianie
+  sesji usuwane są również otwarte trasy i pamięć adresów tej sesji. Zapis,
+  który już dotarł do SQLite, może się zakończyć przed zamknięciem połączenia.
+- Wylogowanie zachowuje plik konta. Oryginalny `fueltrack.db` sprzed logowania
+  pozostaje osobno i nie jest przypisywany automatycznie. Tankowania są lokalne,
+  a aplikacja nie synchronizuje ich między urządzeniami. Firebase Authentication
+  kontroluje dostęp w interfejsie. Plik SQLite nie jest szyfrowany przez logowanie.
+- Import pozostaje projektem. Wymaga wyboru konta i potwierdzenia po pokazaniu liczby
+  wpisów ze źródła otwartego do odczytu. Proponowany mechanizm rezerwuje import
+  dla wskazanego projektu i UID, kopiuje dane i zapisuje znacznik zakończenia
+  w jednej transakcji bazy konta, a następnie sprawdza wynik i pokazuje liczbę
+  przeniesionych wpisów. Identyfikator importu pozwala wznowić tę samą operację
+  bez duplikatów po awarii. Oryginał służy jako zachowana kopia. Ten mechanizm
+  wymaga decyzji, do którego konta mają trafić stare wpisy, oraz osobnej próby
+  na kopii danych.
+- Pierwsza rejestracja, logowanie i reset wymagają połączenia z Firebase. Gdy
+  SDK przywróci lokalnie zapamiętaną sesję, SQLite i statystyki działają również
+  po ponownym uruchomieniu offline. Cofnięcie dostępu na serwerze może zostać
+  wykryte dopiero po połączeniu i sprawdzeniu sesji przez SDK. GPS i Photon
+  pozostają odrębnymi operacjami. Adres bez trafienia w cache wymaga sieci.
+  [Trwałość sesji Firebase Auth](https://firebase.google.com/docs/auth/flutter/start#persisting_authentication_state)
+
+### Ręczne i automatyczne sprawdzenie kont
+
+1. Użyj istniejącego konta A albo utwórz konto z adresem, do którego masz
+   dostęp. Dodaj przykładowy wpis oznaczony „TEST A” i uruchom aplikację ponownie.
+   Sprawdź adres w „Moje konto” i wpis w Historii.
+2. Włącz tryb samolotowy i upewnij się, że Wi-Fi oraz dane są wyłączone. Zamknij i
+   uruchom ponownie aplikację z zachowaną sesją. Dodaj lub edytuj wpis oraz
+   sprawdź statystyki. Przywróć sieć.
+3. W „Moje konto” wybierz „Wyloguj się”. Wpisz poprawny e-mail konta A i celowo
+   błędne hasło. Sprawdź komunikat, a następnie zaloguj się poprawnymi danymi.
+4. Wyloguj się i zaloguj na konto B. Sprawdź brak „TEST A”, dodaj „TEST B”
+   i wróć na konto A. Sprawdź obecność „TEST A” i brak „TEST B” w Historii A.
+5. Aby potwierdzić dostarczenie e-maila w projekcie `dziennik-tankowania`,
+   wyloguj się, wybierz „Nie pamiętasz hasła?” i wpisz adres konta A. Otwórz
+   otrzymaną wiadomość, w razie potrzeby sprawdź spam. Ustaw nowe hasło z linku,
+   zaloguj się nim i sprawdź, czy dziennik A jest nadal dostępny.
+
+`flutter test --no-pub` uruchamia testy widgetów z atrapą serwisu oraz izolowanym
+SQLite. Na Androidzie osobny test używa rzeczywistego SDK i lokalnego
+[Firebase Authentication Emulator](https://firebase.google.com/docs/emulator-suite/connect_auth).
+W pierwszym terminalu uruchom emulator Auth.
+
+```powershell
+firebase emulators:start --only auth --project demo-fueltrack-stage7 --config tool/auth-emulator.json
+```
+
+W drugim terminalu uruchom trzy fazy w podanej kolejności. Pomiędzy nimi wymuś
+zatrzymanie wyłącznie pakietu `pl.edu.fueltrack.fueltrack.integration`. Przed
+fazą `offline` włącz tryb samolotowy oraz wyłącz Wi-Fi i dane na emulatorze.
+Przywróć połączenie przed `verify`. Użyj tego samego numeru we wszystkich fazach.
+
+```powershell
+$fueltrackRun = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$fueltrackPhase = 'create'  # następnie 'offline' i 'verify'
+adb -s emulator-5554 shell am force-stop pl.edu.fueltrack.fueltrack.integration
+flutter test integration_test/auth_flow_test.dart --no-pub --no-uninstall --flavor integration -d emulator-5554 "--dart-define=FUELTRACK_TEST_RUN=$fueltrackRun" "--dart-define=FUELTRACK_TEST_PHASE=$fueltrackPhase"
+```
+
+Konta projektu demo są tworzone w pamięci lokalnego emulatora. Port 19099 jest
+nasłuchiwany na hoście na `127.0.0.1`, a dostęp HTTP z Androida do `10.0.2.2`
+jest dozwolony wyłącznie w wariancie `integrationDebug`. Test fazy `verify`
+sprząta swoje pliki po nazwach z numerem przebiegu. Zwykła baza FuelTrack jest
+poza zasięgiem tych testów.
+
+### Wyniki weryfikacji etapu 7
+
+Końcowe formatowanie objęło 84 lokalne pliki Dart, w tym wygenerowane opcje
+Firebase. Analiza zakończyła się bez problemów, a wszystkie 272 testy
+jednostkowe i widgetowe przeszły. Test przełączenia konta sprawdza także, że
+połączenie SQLite poprzedniego konta jest zamknięte po załadowaniu nowego.
+
+Na Androidzie 17 (API 37) przeszło 11 faz integracyjnych. Trzy fazy Firebase
+Auth Emulator obejmują rejestrację, logowanie, odrzucenie złego hasła, reset,
+wylogowanie, przełączanie A/B oraz odczyt i zapis po zimnym starcie offline.
+Trzy fazy statystyk potwierdziły koszty i spalanie po zapisie, restarcie i
+usunięciu wpisu. Trzy fazy geokodowania sprawdziły zapis i ponowny odczyt
+adresu z kontrolowanej odpowiedzi HTTP oraz zapis tankowania przy braku sieci.
+Dwie fazy GPS potwierdziły odczyt pozycji i zachowanie jej po restarcie.
+
+Zbudowano oba APK debug. Sprawdzenie zasobów APK potwierdziło projekt
+`dziennik-tankowania` wyłącznie w `production` oraz ustawienia HTTP lokalnego
+emulatora wyłącznie w `integrationDebug`. Właściciel projektu potwierdził ekran
+logowania i rejestrację w `production`. Po aktualizacji tego samego pakietu
+przez `adb install -r` zimny start przywrócił sesję i otworzył ekran konta.
+Zimny start w trybie samolotowym, przy wyłączonych Wi-Fi i danych, umożliwił
+odczyt Historii i Statystyk. Suma SHA-256 oryginalnego `fueltrack.db` była
+identyczna przed i po próbach.
+
+Emulator Auth wygenerował kod resetu dla fikcyjnego konta. Dostarczenie
+wiadomości w prawdziwym projekcie i użycie linku można sprawdzić ręcznie na
+własnej skrzynce zgodnie z instrukcją powyżej. Flutter zgłasza ostrzeżenie
+o Kotlin Gradle Plugin używanym przez wtyczki Firebase. Obie kompilacje przeszły
+w obecnej konfiguracji narzędzi.
+
 ## Środowisko
 
 Zweryfikowane 29.10.2026:
@@ -831,7 +993,8 @@ Otwórz nowy terminal, aby odczytać zmianę; edytor może wymagać restartu.
 SDK pozostaje poza repozytorium.
 
 Bezpośrednie zależności aplikacji: Flutter i `flutter_localizations` z SDK,
-`sqflite 2.4.5`, `path 1.9.1`, `geolocator 14.1.2` oraz `http 1.6.0`.
+`sqflite 2.4.5`, `path 1.9.1`, `geolocator 14.1.2`, `http 1.6.0`,
+`firebase_core 5.1.0`, `firebase_auth 7.0.1` oraz `crypto 3.0.8`.
 Zależności programistyczne: `flutter_test`, `flutter_lints`, `sqflite_common_ffi 2.4.5`
 oraz `integration_test` z Flutter SDK.
 `intl` jest zależnością pośrednią lokalizacji. Przechowujemy `pubspec.lock`

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../logic/refueling_validation.dart';
+import '../../services/geocoding_service.dart';
 import '../controllers/refueling_controller.dart';
 import '../view_data/refueling_view_data.dart';
 import '../view_data/refueling_view_mapper.dart';
@@ -11,11 +12,13 @@ class RefuelingDetailsScreen extends StatefulWidget {
   const RefuelingDetailsScreen({
     required this.entry,
     this.controller,
+    this.geocodingCache,
     super.key,
   });
 
   final RefuelingViewData entry;
   final RefuelingController? controller;
+  final GeocodingCache? geocodingCache;
 
   @override
   State<RefuelingDetailsScreen> createState() => _RefuelingDetailsScreenState();
@@ -33,6 +36,7 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
         builder: (context) => RefuelingFormScreen(
           initialEntry: original,
           onSave: widget.controller!.update,
+          geocodingCache: widget.geocodingCache,
         ),
       ),
     );

@@ -26,6 +26,7 @@ class RefuelingFormScreen extends StatefulWidget {
     this.onSave,
     this.locationService,
     this.geocodingService,
+    this.geocodingCache,
     super.key,
   });
 
@@ -34,6 +35,7 @@ class RefuelingFormScreen extends StatefulWidget {
   final Future<void> Function(Refueling)? onSave;
   final LocationService? locationService;
   final GeocodingService? geocodingService;
+  final GeocodingCache? geocodingCache;
 
   @override
   State<RefuelingFormScreen> createState() => _RefuelingFormScreenState();
@@ -111,6 +113,7 @@ class _RefuelingFormScreenState extends State<RefuelingFormScreen>
       longitude: widget.initialEntry?.longitude,
       address: widget.initialEntry?.locationAddress,
       geocodingService: widget.geocodingService,
+      geocodingCache: widget.geocodingCache,
     )..addListener(_onLocationChanged);
     WidgetsBinding.instance.addObserver(this);
     _baseline = _snapshot;

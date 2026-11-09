@@ -6,9 +6,10 @@ import 'ui/theme/app_theme.dart';
 import 'ui/controllers/refueling_controller.dart';
 
 class FuelTrackApp extends StatelessWidget {
-  const FuelTrackApp({this.controller, super.key});
+  const FuelTrackApp({this.controller, this.home, super.key});
 
   final RefuelingController? controller;
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +20,7 @@ class FuelTrackApp extends StatelessWidget {
       supportedLocales: const [Locale('pl', 'PL')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.light,
-      home: HomeShell(controller: controller),
+      home: home ?? HomeShell(controller: controller),
     );
   }
 }

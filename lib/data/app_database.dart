@@ -2,13 +2,17 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 class AppDatabase {
-  AppDatabase({DatabaseFactory? factory, this.databasePath})
-    : _factory = factory ?? databaseFactory;
+  AppDatabase({
+    DatabaseFactory? factory,
+    this.databasePath,
+    this.name = fileName,
+  }) : _factory = factory ?? databaseFactory;
 
   static const fileName = 'fueltrack.db';
   static const schemaVersion = 1;
 
   final DatabaseFactory _factory;
+  final String name;
   final String? databasePath;
   Future<Database>? _opening;
   Future<void>? _closing;
@@ -27,7 +31,7 @@ class AppDatabase {
 
   Future<Database> _open() async {
     final resolvedPath =
-        databasePath ?? path.join(await _factory.getDatabasesPath(), fileName);
+        databasePath ?? path.join(await _factory.getDatabasesPath(), name);
     return _factory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
