@@ -1,3 +1,5 @@
+// tutaj pokazujemy wszystkie dane jednego tankowania oraz opcje edycji i usunięcia
+
 import 'package:flutter/material.dart';
 
 import '../../logic/refueling_validation.dart';
@@ -17,6 +19,7 @@ class RefuelingDetailsScreen extends StatefulWidget {
   });
 
   final RefuelingViewData entry;
+  // kontroler jest potrzebny do edycji i usunięcia
   final RefuelingController? controller;
   final GeocodingCache? geocodingCache;
 
@@ -25,16 +28,21 @@ class RefuelingDetailsScreen extends StatefulWidget {
 }
 
 class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
+  // flaga blokuje kolejne kliknięcia w trakcie usuwania
   bool _busy = false;
   String? _error;
 
+  // otwiera formularz z danymi wybranego tankowania
   Future<void> _edit() async {
+    // szukamy aktualnego modelu po id z otwartej karty
     final original = widget.controller!.findById(widget.entry.id!);
     if (original == null || _busy) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => RefuelingFormScreen(
+          // formularz dostaje zapisany wpis i pokazuje jego wartości
           initialEntry: original,
+          // przy zapisie edycji wywołujemy aktualizację wpisu
           onSave: widget.controller!.update,
           geocodingCache: widget.geocodingCache,
         ),
@@ -42,6 +50,7 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
     );
   }
 
+  // pyta o potwierdzenie i usuwa wybrany wpis
   Future<void> _delete(RefuelingViewData entry) async {
     if (_busy) return;
     setState(() {
@@ -49,6 +58,7 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
       _error = null;
     });
     final localizations = MaterialLocalizations.of(context);
+    // przed usunięciem pokazujemy które tankowanie zostanie skasowane
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -77,14 +87,18 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
       ),
     );
     if (!mounted) return;
+    // anulowanie zamyka pytanie i odblokowuje przyciski
     if (confirmed != true) {
       setState(() => _busy = false);
       return;
     }
     try {
+      // po potwierdzeniu usuwamy po id przez kontroler
       await widget.controller!.delete(entry.id!);
+      // po udanym usunięciu wracamy do poprzedniego widoku
       if (mounted) Navigator.of(context).pop();
     } on MissingRefuelingException catch (error) {
+      // gdy wpisu już nie było pokazujemy gotowy komunikat
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
@@ -93,15 +107,19 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
         );
       }
     } finally {
+      // po zakończeniu odblokowujemy ekran jeśli nadal istnieje
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  // przygotowuje ekran z aktualnymi danymi wpisu
   Widget _content() {
     var entry = widget.entry;
     final controller = widget.controller;
     if (controller != null && entry.id != null) {
+      // odczytujemy najnowszą wersję tego wpisu w pamięci kontrolera
       final current = controller.findById(entry.id!);
+      // gdy wpis zniknął pokazujemy informację zamiast starych danych
       if (current == null) {
         return Scaffold(
           appBar: AppBar(title: const Text('Szczegóły tankowania')),
@@ -118,10 +136,13 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
           ),
         );
       }
+      // po edycji od razu pokazujemy nową kwotę i pozostałe dane
       entry = RefuelingViewMapper.fromModel(current);
     }
+    // przyciski edycji i usunięcia wymagają id i dostępu do kontrolera
     final editable = controller != null && entry.id != null && !_busy;
     return PopScope(
+      // wyjście jest zablokowane podczas usuwania
       canPop: !_busy,
       child: _DetailsContent(
         entry: entry,
@@ -133,10 +154,12 @@ class _RefuelingDetailsScreenState extends State<RefuelingDetailsScreen> {
     );
   }
 
+  // odświeża szczegóły gdy zmieni się dziennik
   @override
   Widget build(BuildContext context) => widget.controller == null
       ? _content()
       : ListenableBuilder(
+          // po zmianie listy kontroler odświeża szczegóły
           listenable: widget.controller!,
           builder: (context, child) => _content(),
         );
@@ -156,9 +179,11 @@ class _DetailsContent extends StatelessWidget {
   final bool busy;
   final String? error;
 
+  // pokazuje tekst zastępczy gdy pole jest puste
   String _optional(String? value, String fallback) =>
       value?.trim().isNotEmpty == true ? value!.trim() : fallback;
 
+  // pokazuje koszt i pozostałe dane wybranego tankowania
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -267,6 +292,7 @@ class _DetailsContent extends StatelessWidget {
                         label: 'Adres',
                         value: _optional(entry.address, 'Nie dodano adresu'),
                       ),
+                      // informację o źródle danych pokazujemy gdy jest adres
                       if (entry.address?.trim().isNotEmpty == true)
                         const GeocodingAttribution(),
                       _DetailValue(
@@ -304,6 +330,7 @@ class _DetailsContent extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   if (busy) const Text('Usuwanie…'),
+                  // tu pokazujemy błąd jeśli usuwanie się nie udało
                   if (error != null)
                     Semantics(
                       liveRegion: true,
@@ -328,6 +355,7 @@ class _DetailsSection extends StatelessWidget {
   final String title;
   final List<Widget> children;
 
+  // układa dane w osobnej karcie z nagłówkiem
   @override
   Widget build(BuildContext context) {
     return Card(
@@ -356,6 +384,7 @@ class _DetailValue extends StatelessWidget {
   final String label;
   final String value;
 
+  // pokazuje nazwę i wartość pojedynczego pola
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

@@ -1,3 +1,5 @@
+// tutaj pokazujemy skrót wydatków i spalania oraz ostatnie tankowanie
+
 import 'package:flutter/material.dart';
 
 import '../../logic/fuel_statistics.dart';
@@ -18,21 +20,26 @@ class DashboardScreen extends StatelessWidget {
     super.key,
   });
 
+  // przyciski korzystają z funkcji przekazanych przez główny widok
   final VoidCallback onAddRefueling;
   final VoidCallback onShowHistory;
   final RefuelingViewData? latestEntry;
   final ValueChanged<RefuelingViewData>? onOpenEntry;
   final FuelStatistics? statistics;
 
+  // układa karty pulpitu i daje dostęp do formularza oraz historii
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    // bez danych pulpit używa pustej historii
     final stats = statistics ?? FuelStatistics([]);
     final now = DateTime.now();
+    // karta wydatków dotyczy bieżącego miesiąca
     final monthly = stats.monthlyTotals(year: now.year, month: now.month);
 
     return SingleChildScrollView(
+      // zachowujemy miejsce przewinięcia po zmianie zakładki
       key: const PageStorageKey('dashboard'),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       child: Center(
@@ -62,6 +69,7 @@ class DashboardScreen extends StatelessWidget {
               const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, constraints) {
+                  // spalanie pokazujemy na podstawie poprawnych odcinków
                   final consumption = SummaryMetricCard(
                     key: const ValueKey('dashboard-consumption'),
                     icon: Icons.speed_rounded,
@@ -69,10 +77,12 @@ class DashboardScreen extends StatelessWidget {
                     value: PolishNumbers.consumption(
                       stats.averageConsumptionLitersPer100Km,
                     ),
+                    // nazwę paliwa dodajemy gdy jest jeden wspólny rodzaj do pomiaru
                     unit: stats.hasConsumptionData
                         ? 'l/100 km · ${fuelLabel(stats.measuredFuelTypes.single)}'
                         : 'l/100 km',
                   );
+                  // koszt na sto kilometrów można oszacować też dla różnych paliw
                   final cost = SummaryMetricCard(
                     key: const ValueKey('dashboard-cost-100'),
                     icon: Icons.route_outlined,
@@ -85,6 +95,7 @@ class DashboardScreen extends StatelessWidget {
                   final largeText =
                       MediaQuery.textScalerOf(context).scale(14) > 19;
 
+                  // węższy ekran lub większy tekst ustawia karty jedna pod drugą
                   if (constraints.maxWidth < 340 || largeText) {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,6 +124,7 @@ class DashboardScreen extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
+                      // informacja pod kartami wyjaśnia wynik lub powód jego braku
                       measurementExplanation(stats),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
@@ -123,6 +135,8 @@ class DashboardScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               FilledButton(
+                
+                // otwieramy formularz nowego tankowania przez główny widok
                 onPressed: onAddRefueling,
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -152,17 +166,20 @@ class DashboardScreen extends StatelessWidget {
                     ),
                   ),
                   TextButton(
+                    // ten przycisk zmienia aktualną zakładkę na historię
                     onPressed: onShowHistory,
                     child: const Text('Zobacz historię'),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
+              // bez wpisów pokazujemy informację o pustym dzienniku
               if (latestEntry == null)
                 const _LastRefuelingCard()
               else
                 RefuelingHistoryCard(
                   entry: latestEntry!,
+                  // kliknięcie ostatniego wpisu prowadzi do jego szczegółów
                   onTap: onOpenEntry != null
                       ? () => onOpenEntry!(latestEntry!)
                       : () => Navigator.of(context).push(
@@ -185,6 +202,7 @@ class _MonthlySpendingCard extends StatelessWidget {
 
   final RefuelingTotals totals;
 
+  // pokazuje miesięczne wydatki i liczbę tankowań
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -257,6 +275,7 @@ class _MonthlySpendingCard extends StatelessWidget {
 class _LastRefuelingCard extends StatelessWidget {
   const _LastRefuelingCard();
 
+  // pokazuje pustą kartę gdy w dzienniku nie ma jeszcze tankowań
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

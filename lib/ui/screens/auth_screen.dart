@@ -1,7 +1,10 @@
+// tutaj użytkownik może się zalogować założyć konto albo odzyskać hasło
+
 import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
 
+// każdy tryb ma tytuł opis i napis na przycisku
 enum _AuthForm {
   signIn('Zaloguj się', 'Zaloguj się', 'Otwórz swój dziennik tankowań.'),
   register(
@@ -24,6 +27,7 @@ enum _AuthForm {
 class AuthScreen extends StatefulWidget {
   const AuthScreen({required this.auth, super.key});
 
+  // widok korzysta z przekazanej usługi logowania
   final AuthService auth;
 
   @override
@@ -31,23 +35,29 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
+  // te obiekty przechowują wpisany adres i oba pola hasła
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
   final _form = GlobalKey<FormState>();
+  // na starcie pokazujemy formularz logowania
   _AuthForm _mode = _AuthForm.signIn;
   bool _showPassword = false;
   bool _showConfirmation = false;
+  // w trakcie akcji blokujemy ponowne wysłanie formularza
   bool _busy = false;
   String? _error;
   String? _success;
 
+  // przełącza rodzaj formularza i czyści pola hasła
   void _changeMode(_AuthForm mode) {
     FocusScope.of(context).unfocus();
+    // przy przełączeniu adres zostaje a pola hasła są czyszczone
     _password.clear();
     _confirmation.clear();
     setState(() {
       _mode = mode;
+      // w nowym trybie hasła są znowu ukryte
       _showPassword = false;
       _showConfirmation = false;
       _error = null;
@@ -55,63 +65,81 @@ class _AuthScreenState extends State<AuthScreen> {
     });
   }
 
+  // sprawdza pola i wykonuje wybraną akcję na koncie
   Future<void> _submit() async {
+    // przed wysłaniem sprawdzamy wszystkie aktualnie pokazane pola
     if (_busy || !_form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() {
+      // blokujemy przyciski i czyścimy komunikaty z poprzedniej próby
       _busy = true;
       _error = null;
       _success = null;
     });
     try {
+      // usuwamy zbędne spacje z adresu przed przekazaniem do usługi
       final email = _email.text.trim();
       switch (_mode) {
         case _AuthForm.signIn:
+          // po zalogowaniu ekran startowy sam otrzyma wiadomość o sesji
           await widget.auth.signIn(email, _password.text);
         case _AuthForm.register:
+          // rejestracja zakłada konto i loguje nowego użytkownika
           await widget.auth.register(email, _password.text);
         case _AuthForm.reset:
+          // zmiana hasła potrzebuje tylko adresu email
           await widget.auth.resetPassword(email);
           if (mounted) {
+            // potwierdzenie wysłania nie zdradza czy konto istnieje
             setState(
               () => _success = 'Jeśli konto istnieje, otrzymasz wiadomość z linkiem do zmiany hasła. Sprawdź także folder spam.',
             );
           }
       }
     } catch (error) {
+      // ekran mógł już zostać zamknięty w trakcie czekania
       if (!mounted) return;
       setState(() {
+        // znany błąd ma swój komunikat a pozostałe mają ogólny tekst
         _error = error is AuthFailure
             ? error.message
             : AuthFailure.unavailable.message;
       });
     } finally {
+      // odblokowujemy ekran gdy operacja się zakończy i ekran dalej istnieje
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  // sprawdza czy wpisano poprawny adres email
   String? _validateEmail(String? value) {
     final email = value?.trim() ?? '';
     if (email.isEmpty) return 'Wpisz adres e-mail.';
+    // sprawdzamy podstawowy układ adresu ze znakiem małpy
     return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)
         ? null
         : AuthFailure.invalidEmail.message;
   }
 
+  // sprawdza czy wpisano hasło i czy jest dość długie przy rejestracji
   String? _validatePassword(String? value) {
     if (value == null || value.isEmpty) return 'Wpisz hasło.';
+    // minimalną długość hasła sprawdzamy przy tworzeniu konta
     if (_mode == _AuthForm.register && value.runes.length < 6) {
       return 'Hasło musi mieć co najmniej 6 znaków.';
     }
     return null;
   }
 
+  // sprawdza czy oba wpisane hasła są takie same
   String? _validateConfirmation(String? value) {
     if (value == null || value.isEmpty) return 'Powtórz hasło.';
     return value == _password.text ? null : 'Hasła nie są takie same.';
   }
 
+  // tworzy pole hasła z opcją pokazania wpisanego tekstu
   Widget _passwordField({bool confirmation = false}) {
+    // każde z dwóch pól ma własne ustawienie widoczności hasła
     final show = confirmation ? _showConfirmation : _showPassword;
     final hasNext = _mode == _AuthForm.register && !confirmation;
     return TextFormField(
@@ -128,6 +156,7 @@ class _AuthScreenState extends State<AuthScreen> {
             : AutofillHints.password,
       ],
       textInputAction: hasNext ? TextInputAction.next : TextInputAction.done,
+      // ostatnie pole może wysłać formularz prosto z klawiatury
       onFieldSubmitted: hasNext ? null : (_) => _submit(),
       validator: confirmation ? _validateConfirmation : _validatePassword,
       decoration: InputDecoration(
@@ -154,6 +183,7 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  // zwalnia pola emaila i haseł przy zamykaniu ekranu
   @override
   void dispose() {
     _email.dispose();
@@ -162,6 +192,7 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
+  // pokazuje pola i przyciski pasujące do wybranego trybu
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -169,6 +200,7 @@ class _AuthScreenState extends State<AuthScreen> {
     return PopScope(
       canPop: _mode == _AuthForm.signIn && !_busy,
       onPopInvokedWithResult: (didPop, _) {
+        // przycisk wstecz z rejestracji albo resetu wraca do logowania
         if (!didPop && !_busy && _mode != _AuthForm.signIn) {
           _changeMode(_AuthForm.signIn);
         }
@@ -212,6 +244,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 20),
                         KeyedSubtree(
+                          // przy zmianie trybu flutter od nowa tworzy pola i stan ich sprawdzenia
                           key: ValueKey(_mode),
                           child: Column(
                             children: [
@@ -235,10 +268,12 @@ class _AuthScreenState extends State<AuthScreen> {
                                   prefixIcon: Icon(Icons.mail_outline),
                                 ),
                               ),
+                              // przy odzyskiwaniu hasła zostawiamy tylko pole adresu
                               if (!isReset) ...[
                                 const SizedBox(height: 16),
                                 _passwordField(),
                               ],
+                              // drugie pole hasła pojawia się wyłącznie przy rejestracji
                               if (_mode == _AuthForm.register) ...[
                                 const SizedBox(height: 16),
                                 _passwordField(confirmation: true),
@@ -249,6 +284,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         if (_error case final error?) ...[
                           const SizedBox(height: 16),
                           Semantics(
+                            // czytnik ekranu może odczytać nowy komunikat błędu
                             liveRegion: true,
                             child: Text(
                               error,
@@ -262,6 +298,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ],
                         const SizedBox(height: 20),
                         FilledButton(
+                          // przycisk pozostaje nieaktywny w trakcie akcji
                           onPressed: _busy ? null : _submit,
                           child: Text(_busy ? 'Proszę czekać…' : _mode.action),
                         ),

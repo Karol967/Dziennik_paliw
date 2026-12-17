@@ -1,3 +1,5 @@
+// tutaj pokazujemy zapisane tankowania w grupach według miesiąca
+
 import 'package:flutter/material.dart';
 
 import '../../models/refueling.dart';
@@ -7,6 +9,7 @@ import '../widgets/page_heading.dart';
 import '../widgets/refueling_history_card.dart';
 import 'refueling_details_screen.dart';
 
+// historia dostaje zapisane tankowania i przekazuje użytkownika do szczegółów
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     required this.onAddRefueling,
@@ -19,8 +22,7 @@ class HistoryScreen extends StatefulWidget {
   final VoidCallback onAddRefueling;
   final List<RefuelingViewData> entries;
   final ValueChanged<RefuelingViewData>? onOpenEntry;
-  // Normalna aplikacja przekazuje niemutowalną migawkę modeli. Tekst tworzymy
-  // tylko dla kart budowanych przez SliverList, bez listy tysięcy sformatowanych kopii.
+  // przygotowujemy tekst dopiero gdy potrzebna jest karta danego wpisu
   final List<Refueling>? records;
 
   @override
@@ -28,30 +30,37 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
+  // tu przechowujemy układ listy gotowy do wyświetlenia
   late List<Object> _rows; // DateTime: nagłówek miesiąca; int: indeks rekordu.
 
+  // przygotowuje kolejność wpisów przy otwarciu historii
   @override
   void initState() {
     super.initState();
     _prepareRows();
   }
 
+  // przygotowuje listę od nowa gdy zmienią się dane
   @override
   void didUpdateWidget(covariant HistoryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // gdy dostajemy modele wystarczy przygotować wiersze po zmianie listy
     if (widget.records == null ||
         !identical(widget.records, oldWidget.records)) {
       _prepareRows();
     }
   }
 
+  // sortuje wpisy od najnowszych i dodaje nagłówki miesięcy
   void _prepareRows() {
     final models = widget.records;
     final views = widget.entries;
+    // sortujemy numery pozycji na liście zamiast przenosić całe wpisy
     final order = List.generate(
       models?.length ?? views.length,
       (index) => index,
     );
+    // do ustalenia kolejności używamy zapisanego czasu utc
     DateTime time(int index) => models != null
         ? models[index].refueledAtUtc
         : views[index].sortTime ?? views[index].dateTime;
@@ -59,26 +68,32 @@ class _HistoryScreenState extends State<HistoryScreen> {
         models != null ? models[index].id ?? 0 : views[index].id ?? 0;
     order.sort((a, b) {
       final comparison = time(b).compareTo(time(a));
+      // przy tej samej chwili wyżej trafia wpis z większym id
       return comparison != 0 ? comparison : id(b).compareTo(id(a));
     });
     final groups = <DateTime, List<int>>{};
     for (final index in order) {
+      // do grupowania bierzemy lokalną datę z chwili tankowania
       final date = models != null
           ? models[index].refueledAtUtc.add(
               Duration(minutes: models[index].utcOffsetMinutes),
             )
           : views[index].dateTime;
+      // pierwszy dzień miesiąca wystarcza jako wspólny klucz grupy
       groups.putIfAbsent(DateTime(date.year, date.month), () => []).add(index);
     }
+    // każda grupa trafia na listę jako nagłówek i wpisy pod nim
     _rows = [
       for (final group in groups.entries) ...[group.key, ...group.value],
     ];
   }
 
+  // przygotowuje tekst dla pojedynczej karty tankowania
   RefuelingViewData _view(int index) => widget.records == null
       ? widget.entries[index]
       : RefuelingViewMapper.fromModel(widget.records![index]);
 
+  // dodaje odstępy i ogranicza szerokość treści na dużym ekranie
   Widget _content(Widget child, {double top = 0, double bottom = 0}) => Padding(
     padding: EdgeInsets.fromLTRB(20, top, 20, bottom),
     child: Center(
@@ -89,11 +104,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     ),
   );
 
+  // pokazuje listę kart albo informację o pustym dzienniku
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return CustomScrollView(
+      // flutter może zapamiętać przewinięcie historii
       key: const PageStorageKey('history'),
       slivers: [
         SliverToBoxAdapter(
@@ -106,6 +123,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             bottom: 24,
           ),
         ),
+        // bez wpisów pokazujemy przejście do pustego formularza
         if (_rows.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
@@ -115,10 +133,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           )
         else ...[
+          // przewijana lista buduje tylko potrzebne w tym momencie wiersze
           SliverList.builder(
             itemCount: _rows.length,
             itemBuilder: (context, index) {
               final row = _rows[index];
+              // data na liście zamienia się w nagłówek miesiąca
               if (row is DateTime) {
                 return _content(
                   Text(
@@ -132,10 +152,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   bottom: 12,
                 );
               }
+              // dopiero tutaj zamieniamy wpis na tekst do pokazania na karcie
               final entry = _view(row as int);
               return _content(
                 RefuelingHistoryCard(
                   entry: entry,
+                  // używamy przekazanej nawigacji albo otwieramy sam podgląd szczegółów
                   onTap: widget.onOpenEntry != null
                       ? () => widget.onOpenEntry!(entry)
                       : () => Navigator.of(context).push(
@@ -161,6 +183,7 @@ class _EmptyHistory extends StatelessWidget {
 
   final VoidCallback onAddRefueling;
 
+  // pokazuje przycisk dodania pierwszego tankowania
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

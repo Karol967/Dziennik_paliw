@@ -1,9 +1,12 @@
+// tutaj ustawiamy wspólne kolory i wygląd elementów aplikacji
+
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
   static ThemeData get light => build();
 
-  // Ekrany korzystają z ColorScheme, aby później obsłużyć też ciemny motyw.
+  // wspólny zestaw kolorów przyda się też do ciemnego motywu
+  // przygotowuje motyw na podstawie wybranej jasności
   static ThemeData build({Brightness brightness = Brightness.light}) {
     final colors = ColorScheme.fromSeed(
       seedColor: const Color(0xFF087E8B),

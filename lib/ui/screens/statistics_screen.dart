@@ -1,3 +1,5 @@
+// tutaj pokazujemy wydatki i spalanie oraz pozwalamy wybrać miesiąc i paliwo
+
 import 'package:flutter/material.dart';
 
 import '../../logic/fuel_statistics.dart';
@@ -15,6 +17,7 @@ class StatisticsScreen extends StatefulWidget {
     super.key,
   });
 
+  // ekran pobiera wyniki z tego samego obiektu którego używa pulpit
   final FuelStatistics? statistics;
   final FuelType defaultFuel;
 
@@ -23,10 +26,12 @@ class StatisticsScreen extends StatefulWidget {
 }
 
 class _StatisticsScreenState extends State<StatisticsScreen> {
+  // wybrany miesiąc i paliwo pamiętamy w stanie ekranu
   late DateTime _selectedMonth;
   FuelType? _selectedFuel;
   late final _emptyStatistics = FuelStatistics([]);
 
+  // ustawia bieżący miesiąc po otwarciu statystyk
   @override
   void initState() {
     super.initState();
@@ -34,15 +39,18 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     _selectedMonth = DateTime(now.year, now.month);
   }
 
+  // otwiera wybór miesiąca i odświeża wyniki po wyborze
   Future<void> _pickMonth() async {
     final month = await showDialog<DateTime>(
       context: context,
       builder: (context) => MonthPickerDialog(initialMonth: _selectedMonth),
     );
+    // zamknięcie okna bez wyboru zachowuje dotychczasowy miesiąc
     if (!mounted || month == null) return;
     setState(() => _selectedMonth = month);
   }
 
+  // dodaje tytuł sekcji statystyk
   Widget _heading(String title) => Padding(
     padding: const EdgeInsets.only(top: 28, bottom: 12),
     child: Text(
@@ -52,6 +60,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     ),
   );
 
+  // pokazuje wyniki i wyjaśnia kiedy brakuje danych do obliczeń
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -59,12 +68,16 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     final month = MaterialLocalizations.of(context)
         .formatMonthYear(_selectedMonth);
     final statistics = widget.statistics ?? _emptyStatistics;
+    // sumy ogólne obejmują całą historię zakupów
     final totals = statistics.totals;
+    // wydatki miesięczne liczymy osobno dla roku i miesiąca
     final monthly = statistics.monthlyTotals(
       year: _selectedMonth.year,
       month: _selectedMonth.month,
     );
+    // na początku używamy paliwa podanego przez główny widok
     final fuel = _selectedFuel ?? widget.defaultFuel;
+    // wybór paliwa dotyczy tylko pomiarów spalania i kosztu jazdy
     final measurement = statistics.measurementForFuel(fuel);
 
     return SingleChildScrollView(
@@ -143,6 +156,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 key: const ValueKey('statistics-weighted-price'),
                 icon: Icons.price_change_outlined,
                 title: 'Średnia cena za litr',
+                // brak tankowań oznacza brak średniej ceny
                 value: totals.weightedPricePerLiterGrosz == null
                     ? null
                     : PolishNumbers.money(
@@ -153,6 +167,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
               _heading('Statystyki miesięczne'),
               OutlinedButton(
                 key: const ValueKey('statistics-month'),
+                // ten sam przycisk pokazuje obecny wybór i otwiera kalendarz miesiąca
                 onPressed: _pickMonth,
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.all(16),
@@ -176,6 +191,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   key: const ValueKey('statistics-month-spending'),
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Wydatki w miesiącu',
+                  // kwota w groszach jest tutaj pokazywana w złotych
                   value: PolishNumbers.money(monthly.spentGrosz),
                   unit: 'PLN',
                 ),
@@ -192,6 +208,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 key: const ValueKey('statistics-month-volume'),
                 icon: Icons.water_drop_outlined,
                 title: 'Paliwo w miesiącu',
+                // mililitry zamieniamy na litry przed pokazaniem wyniku
                 value: PolishNumbers.decimal(monthly.volumeMl, 3),
                 unit: 'litrów',
               ),
@@ -216,6 +233,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   for (final type in FuelType.values)
                     DropdownMenuItem(value: type, child: Text(fuelLabel(type))),
                 ],
+                // zmiana paliwa odświeża karty pomiaru
                 onChanged: (value) => setState(() => _selectedFuel = value),
               ),
               const SizedBox(height: 8),
@@ -229,6 +247,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   icon: Icons.speed_rounded,
                   title: 'Średnie spalanie',
                   unit: 'l/100 km',
+                  // jeśli paliwo ma poprawny pomiar pokazujemy spalanie na sto kilometrów
                   value: PolishNumbers.consumption(
                     measurement.consumptionLitersPer100Km,
                   ),
@@ -238,6 +257,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   icon: Icons.route_outlined,
                   title: 'Koszt 100 km',
                   unit: 'zł / 100 km',
+                  // koszt jazdy jest przybliżeniem opartym na cenach dolanego paliwa
                   value: PolishNumbers.estimatedMoney(
                     measurement.estimatedCostGroszPer100Km,
                   ),
@@ -267,6 +287,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
+                        // tekst zależy od tego jakie odcinki udało się znaleźć
                         measurementExplanation(statistics, fuel: fuel),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
@@ -290,10 +311,12 @@ class _MetricPair extends StatelessWidget {
   final Widget first;
   final Widget second;
 
+  // układa dwie karty obok siebie jeśli jest na to miejsce
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // na wąskim ekranie lub przy dużym tekście układamy karty pionowo
         if (constraints.maxWidth < 340 ||
             MediaQuery.textScalerOf(context).scale(14) > 19) {
           return Column(

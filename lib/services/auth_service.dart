@@ -1,13 +1,23 @@
+// tutaj opisujemy co ma umieć logowanie i jakie błędy pokazujemy użytkownikowi
+
+// identyfikatory wybierają plik dziennika a adres email trafia na ekran konta
 typedef AuthAccount = ({String projectId, String uid, String? email});
 
+// ekrany wywołują te funkcje bez bezpośredniego odwołania do firebase
 abstract interface class AuthService {
+  // ekran startowy dostaje nowe konto albo null po wylogowaniu
   Stream<AuthAccount?> get session;
+  // loguje na istniejące konto
   Future<void> signIn(String email, String password);
+  // zakłada nowe konto
   Future<void> register(String email, String password);
+  // wysyła wiadomość do zmiany hasła
   Future<void> resetPassword(String email);
+  // wylogowuje z konta
   Future<void> signOut();
 }
 
+// każda znana sytuacja ma własny tekst do wyświetlenia
 enum AuthFailure implements Exception {
   invalidEmail('Podaj poprawny adres e-mail.'),
   invalidCredentials('Adres e-mail lub hasło są nieprawidłowe.'),
