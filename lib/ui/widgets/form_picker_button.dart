@@ -1,3 +1,5 @@
+// tutaj mamy wspólny przycisk do wyboru daty lub godziny w formularzu
+
 import 'package:flutter/material.dart';
 
 class FormPickerButton extends StatelessWidget {
@@ -14,6 +16,7 @@ class FormPickerButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onPressed;
 
+  // pokazuje ikonę oraz opis i aktualnie wybraną wartość
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

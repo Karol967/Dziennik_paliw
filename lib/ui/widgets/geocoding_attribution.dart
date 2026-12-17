@@ -1,3 +1,5 @@
+// tutaj pokazujemy skąd pochodzą dane adresowe
+
 import 'package:flutter/material.dart';
 
 class GeocodingAttribution extends StatelessWidget {

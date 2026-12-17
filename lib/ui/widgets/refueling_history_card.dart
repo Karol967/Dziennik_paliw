@@ -1,3 +1,5 @@
+// tutaj jest wygląd pojedynczego tankowania na liście historii
+
 import 'package:flutter/material.dart';
 
 import '../view_data/refueling_view_data.dart';
@@ -12,6 +14,7 @@ class RefuelingHistoryCard extends StatelessWidget {
   final RefuelingViewData entry;
   final VoidCallback onTap;
 
+  // pokazuje skrót danych i otwiera szczegóły po naciśnięciu karty
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

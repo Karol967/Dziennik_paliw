@@ -1,3 +1,5 @@
+// tutaj użytkownik wybiera rok i miesiąc dla statystyk
+
 import 'package:flutter/material.dart';
 
 class MonthPickerDialog extends StatefulWidget {
@@ -25,16 +27,20 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
     'Grudzień',
   ];
 
+  // wybór w oknie jest osobny od aktualnego miesiąca na ekranie
   late int _year;
   late int _month;
 
+  // ustawia miesiąc i rok od których zaczyna okno
   @override
   void initState() {
     super.initState();
+    // na początku okno pokazuje dotychczasowy wybór
     _year = widget.initialMonth.year;
     _month = widget.initialMonth.month;
   }
 
+  // pokazuje wybór miesiąca i przyciski do zmiany roku
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -45,6 +51,7 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // strzałki zmieniają tylko rok
             Row(
               children: [
                 IconButton(
@@ -74,6 +81,7 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
                 for (var index = 0; index < _months.length; index++)
                   ChoiceChip(
                     label: Text(_months[index]),
+                    // miesiące w kalendarzu liczymy od jedynki a listę od zera
                     selected: _month == index + 1,
                     onSelected: (_) => setState(() => _month = index + 1),
                   ),
@@ -84,10 +92,12 @@ class _MonthPickerDialogState extends State<MonthPickerDialog> {
       ),
       actions: [
         TextButton(
+          // anulowanie zamyka okno bez zwracania wyboru
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Anuluj'),
         ),
         FilledButton(
+          // przy potwierdzeniu zwracamy pierwszy dzień wybranego miesiąca
           onPressed: () => Navigator.of(context).pop(DateTime(_year, _month)),
           child: const Text('Wybierz'),
         ),

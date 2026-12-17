@@ -1,0 +1,106 @@
+
+FUELTRACK – STRUKTURA KODU APLIKACJI
+====================================
+
+lib/                              – główny kod aplikacji Dart
+│
+├── main.dart                     – punkt startowy aplikacji; uruchamia Flutter i AuthGate
+├── app.dart                      – główna część aplikacji i jej konfiguracja
+├── firebase_options.dart         – wygenerowane ustawienia połączenia z Firebase
+│
+├── data/                         – BAZA DANYCH I ZAPIS
+│   │
+│   ├── account_database.dart     – oddzielne bazy SQLite dla kont użytkowników
+│   ├── app_database.dart         – tworzenie i konfiguracja bazy SQLite
+│   ├── geocoding_settings_store.dart
+│   │                              – zapis ustawień pobierania adresów
+│   └── refueling_repository.dart – operacje CRUD na tankowaniach
+│
+├── logic/                        – OBLICZENIA I WALIDACJA
+│   │
+│   ├── exact_ratio.dart          – dokładne obliczenia na ułamkach
+│   ├── fuel_statistics.dart      – obliczanie spalania, kosztów i statystyk
+│   ├── refueling_input.dart      – przetwarzanie danych z formularza tankowania
+│   └── refueling_validation.dart – sprawdzanie poprawności danych
+│
+├── models/                       – MODELE DANYCH
+│   │
+│   ├── fuel_type.dart            – rodzaje paliwa: benzyna, diesel, LPG
+│   └── refueling.dart            – model pojedynczego tankowania
+│
+├── services/                     – USŁUGI ZEWNĘTRZNE
+│   │
+│   ├── auth_service.dart         – interfejs obsługi uwierzytelniania
+│   ├── firebase_auth_service.dart
+│   │                              – logowanie i rejestracja przez Firebase
+│   ├── geocoding_service.dart    – komunikacja HTTP z API Photon
+│   ├── geocoding_settings.dart   – konfiguracja serwera geokodowania
+│   └── location_service.dart     – pobieranie współrzędnych GPS
+│
+└── ui/                           – INTERFEJS UŻYTKOWNIKA
+    │
+    ├── controllers/              – ZARZĄDZANIE STANEM
+    │   │
+    │   ├── location_controller.dart
+    │   │                          – sterowanie pobieraniem lokalizacji
+    │   └── refueling_controller.dart
+    │                              – zarządzanie tankowaniami i odświeżaniem danych
+    │
+    ├── forms/                    – OBSŁUGA FORMULARZY
+    │   │
+    │   ├── decimal_input_formatter.dart
+    │   │                          – formatowanie wpisywanych liczb
+    │   └── refueling_form_values.dart
+    │                              – wartości pól formularza tankowania
+    │
+    ├── screens/                  – GŁÓWNE EKRANY APLIKACJI
+    │   │
+    │   ├── account_screen.dart   – ekran konta i wylogowania
+    │   ├── auth_gate.dart        – wybiera ekran logowania lub aplikacji
+    │   ├── auth_screen.dart      – logowanie, rejestracja, reset hasła
+    │   ├── dashboard_screen.dart – Pulpit: wydatki, spalanie, ostatnie tankowanie
+    │   ├── history_screen.dart   – Historia zapisanych tankowań
+    │   ├── home_shell.dart       – główna nawigacja pomiędzy zakładkami
+    │   ├── refueling_details_screen.dart
+    │   │                          – szczegóły konkretnego tankowania
+    │   ├── refueling_form_screen.dart
+    │   │                          – formularz dodawania i edycji tankowania
+    │   └── statistics_screen.dart
+    │                              – ekran statystyk paliwowych
+    │
+    ├── theme/                    – WYGLĄD APLIKACJI
+    │   │
+    │   └── app_theme.dart        – kolory, motyw, Material Design 3
+    │
+    ├── view_data/                – PRZYGOTOWANIE DANYCH DO WYŚWIETLANIA
+    │   │
+    │   ├── refueling_view_data.dart
+    │   │                          – dane tankowania przygotowane dla interfejsu
+    │   ├── refueling_view_mapper.dart
+    │   │                          – zamienia model na dane do wyświetlenia
+    │   └── statistics_presentation.dart
+    │                              – formatowanie wyników statystyk
+    │
+    └── widgets/                  – ELEMENTY INTERFEJSU WIELOKROTNEGO UŻYTKU
+        │
+        ├── form_picker_button.dart
+        │                          – przycisk wyboru wartości w formularzu
+        ├── geocoding_attribution.dart
+        │                          – informacje o źródle danych OpenStreetMap
+        ├── geocoding_settings_dialog.dart
+        │                          – okno ustawień usługi geokodowania
+        ├── month_picker_dialog.dart
+        │                          – okno wyboru miesiąca
+        ├── page_heading.dart     – nagłówek strony
+        ├── refueling_form_previews.dart
+        │                          – podgląd obliczeń w formularzu
+        ├── refueling_form_section.dart
+        │                          – sekcja formularza tankowania
+        ├── refueling_history_card.dart
+        │                          – karta tankowania na liście historii
+        ├── refueling_location_section.dart
+        │                          – sekcja GPS i adresu stacji
+        ├── refueling_number_field.dart
+        │                          – pole do wpisywania wartości liczbowych
+        └── summary_metric_card.dart
+                                   – karta z wynikiem, np. spalaniem lub kosztem

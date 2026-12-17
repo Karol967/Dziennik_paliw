@@ -1,3 +1,5 @@
+// tutaj pokazujemy podgląd kosztu w formularzu tankowania
+
 import 'package:flutter/material.dart';
 
 import '../view_data/statistics_presentation.dart';
@@ -6,6 +8,7 @@ class RefuelingCostPreview extends StatelessWidget {
   const RefuelingCostPreview({this.costGrosz, super.key});
   final BigInt? costGrosz;
 
+  // pokazuje obliczoną kwotę albo pustą wartość zanim uzupełnimy pola
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

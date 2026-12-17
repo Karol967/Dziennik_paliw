@@ -1,3 +1,5 @@
+// tutaj mamy wspólny układ sekcji i par pól w formularzu
+
 import 'package:flutter/material.dart';
 
 class RefuelingFormSection extends StatelessWidget {
@@ -12,6 +14,7 @@ class RefuelingFormSection extends StatelessWidget {
   final IconData icon;
   final Widget child;
 
+  // pokazuje kartę z tytułem i przekazanymi polami
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -51,6 +54,7 @@ class AdaptiveFormRow extends StatelessWidget {
   final Widget first;
   final Widget second;
 
+  // układa dwa pola obok siebie lub jedno pod drugim zależnie od miejsca
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(

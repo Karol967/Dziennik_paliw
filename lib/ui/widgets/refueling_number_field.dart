@@ -1,3 +1,5 @@
+// tutaj mamy wspólny wygląd pola do wpisywania liczb w formularzu
+
 import 'package:flutter/material.dart';
 
 import '../forms/decimal_input_formatter.dart';
@@ -18,6 +20,7 @@ class RefuelingNumberField extends StatelessWidget {
   final bool decimal;
   final String? Function(String?)? validator;
 
+  // ustawia klawiaturę numeryczną i sprawdzanie wpisanej wartości
   @override
   Widget build(BuildContext context) {
     return TextFormField(

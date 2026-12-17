@@ -1,3 +1,5 @@
+// tutaj mamy wspólny wygląd tytułu i opisu na ekranach
+
 import 'package:flutter/material.dart';
 
 class PageHeading extends StatelessWidget {

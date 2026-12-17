@@ -1,3 +1,5 @@
+// tutaj jest wspólna karta do pokazywania wyników na pulpicie i w statystykach
+
 import 'package:flutter/material.dart';
 
 class SummaryMetricCard extends StatelessWidget {
@@ -14,6 +16,7 @@ class SummaryMetricCard extends StatelessWidget {
   final String unit;
   final String? value;
 
+  // pokazuje nazwę pomiaru i wynik wraz z jednostką
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
